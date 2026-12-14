@@ -1,0 +1,39 @@
+name: querious-cli
+version: 0.1.0
+
+authors:
+  - Stephen Belanger
+
+description: |
+  Interactive multiline SQL REPL (powered by I3oris/reply), columnar table formatter,
+  live MaterializedView renderer, and querious CLI binary.
+
+crystal: '>= 1.22.0'
+license: MIT
+
+targets:
+  querious:
+    main: src/querious_cli.cr
+
+dependencies:
+  querious-engine:
+    github: querious-cr/engine
+    branch: main
+  querious-metrics:
+    github: querious-cr/metrics
+    branch: main
+  querious-parquet:
+    github: querious-cr/parquet
+    branch: main
+  querious-delta:
+    github: querious-cr/delta
+    branch: main
+  querious-functions:
+    github: querious-cr/functions
+    branch: main
+  querious-connectors:
+    github: querious-cr/connectors
+    branch: main
+  reply:
+    github: I3oris/reply
+    version: ~> 0.4.0

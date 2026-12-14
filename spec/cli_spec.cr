@@ -1,0 +1,297 @@
+require "./spec_helper"
+require "file_utils"
+require "json"
+
+describe "Querious::CLI::TableFormatter" do
+  it "formats RecordBatches in Table, Markdown, Csv, and Json modes including NULLs and SelectionVectors" do
+    with_checked_pool do |pool|
+      schema = Querious::Columnar::Schema.new([
+        Querious::Columnar::Field.new("name", Querious::Columnar::DataType.utf8_view, nullable: true),
+        Querious::Columnar::Field.new("score", Querious::Columnar::DataType.int64, nullable: true),
+        Querious::Columnar::Field.new("active", Querious::Columnar::DataType.boolean, nullable: false),
+      ])
+
+      batch = Querious::Columnar::RecordBatch.new(schema, [
+        Querious::Columnar::Utf8ViewArray.from_nullable(["alice", "bob, \"jr\"", nil], pool: pool),
+        Querious::Columnar::Int64Array.from_nullable([100_i64, 5_i64, nil], pool: pool),
+        Querious::Columnar::BooleanArray.from_values([true, false, true], pool: pool),
+      ] of Querious::Columnar::ColumnArray)
+
+      begin
+        # Table (box-drawing, right-aligned numbers, left-aligned strings, NULL)
+        table_str = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Table)
+        table_str.should contain("┌")
+        table_str.should contain("│ name")
+        table_str.should contain("│   100 │")
+        table_str.should contain("│     5 │")
+        table_str.should contain("│ NULL")
+        table_str.should contain("(3 rows)")
+
+        # Markdown
+        md_str = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Markdown)
+        md_lines = md_str.lines
+        md_lines.size.should eq(5)
+        md_lines[0].should contain("| name")
+        md_lines[1].should contain("---:") # right-aligned numeric column
+        md_lines[4].should contain("NULL")
+
+        # RFC 4180 CSV
+        csv_str = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Csv)
+        csv_lines = csv_str.lines
+        csv_lines.should eq([
+          "name,score,active",
+          "alice,100,true",
+          "\"bob, \"\"jr\"\"\",5,false",
+          ",,true",
+        ])
+
+        # NDJSON
+        json_str = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Json)
+        json_lines = json_str.lines
+        json_lines.size.should eq(3)
+        j0 = JSON.parse(json_lines[0])
+        j0["name"].as_s.should eq("alice")
+        j0["score"].as_i64.should eq(100_i64)
+        j0["active"].as_bool.should be_true
+        j2 = JSON.parse(json_lines[2])
+        j2["name"].raw.should be_nil
+        j2["score"].raw.should be_nil
+
+        # SelectionVector respect
+        sel = Querious::Columnar::SelectionVector.from_indices([0_u32, 2_u32], pool: pool)
+        filtered = batch.with_selection(sel, pool)
+        begin
+          sel_csv = Querious::CLI::TableFormatter.format(schema, [filtered], Querious::CLI::OutputFormat::Csv)
+          sel_csv.lines.should eq([
+            "name,score,active",
+            "alice,100,true",
+            ",,true",
+          ])
+        ensure
+          filtered.release
+          sel.release
+        end
+      ensure
+        batch.release
+      end
+    end
+  end
+
+  it "renders live EMIT CHANGES MaterializedView snapshots" do
+    with_checked_pool do |pool|
+      schema = Querious::Columnar::Schema.new([
+        Querious::Columnar::Field.new("region", Querious::Columnar::DataType.utf8_view, nullable: false),
+        Querious::Columnar::Field.new("total", Querious::Columnar::DataType.int64, nullable: false),
+      ])
+      view = Querious::MaterializedView.new(schema)
+
+      # Apply +I ("east", 10), then -U ("east", 10) and +U ("east", 42)
+      ops = Querious::Columnar::Int8Array.from_values([
+        Querious::ChangelogOp::Insert.value,
+        Querious::ChangelogOp::UpdateBefore.value,
+        Querious::ChangelogOp::UpdateAfter.value,
+      ], pool: pool)
+      batch = Querious::Columnar::RecordBatch.new(
+        schema,
+        [
+          Querious::Columnar::Utf8ViewArray.from_values(["east", "east", "east"], pool: pool),
+          Querious::Columnar::Int64Array.from_values([10_i64, 10_i64, 42_i64], pool: pool),
+        ] of Querious::Columnar::ColumnArray,
+        ops: ops,
+      )
+      begin
+        view.apply_batch(batch)
+      ensure
+        batch.release
+      end
+
+      io = IO::Memory.new
+      Querious::CLI::TableFormatter.render_materialized_view(view, io, clear_screen: true)
+      rendered = io.to_s
+      rendered.starts_with?("\e[2J\e[H").should be_true
+      rendered.should contain("east")
+      rendered.should contain("42")
+      rendered.should_not contain("10")
+      rendered.should contain("(1 row)")
+    end
+  end
+end
+
+describe "Querious::CLI::App & SqlReplyReader" do
+  it "handles multiline continuation rules in SqlReplyReader" do
+    reader = Querious::CLI::SqlReplyReader.new
+    reader.continue?("SELECT *").should be_true
+    reader.continue?("SELECT * FROM t;").should be_false
+    reader.continue?("\\dt").should be_false
+    reader.continue?("exit").should be_false
+    reader.continue?("").should be_false
+
+    p1 = String.build { |io| reader.prompt(io, reader.line_number, false) }
+    p2 = String.build { |io| reader.prompt(io, reader.line_number + 1, false) }
+    p1.should eq("querious> ")
+    p2.should eq("       -> ")
+  end
+
+  it "executes meta-commands (\\help, \\dt, \\d, \\format, \\timing, \\load, \\q) and run_argv with zero leaks" do
+    with_checked_pool do |pool|
+      tmp_dir = File.tempname("querious_cli_spec")
+      Dir.mkdir_p(tmp_dir)
+      parquet_path = File.join(tmp_dir, "orders.parquet")
+      csv_path = File.join(tmp_dir, "items.csv")
+      qipc_path = File.join(tmp_dir, "metrics.qipc")
+      ndjson_path = File.join(tmp_dir, "events.ndjson")
+      jsonl_path = File.join(tmp_dir, "logs.jsonl")
+      sql_file = File.join(tmp_dir, "query.sql")
+
+      begin
+        # Seed temporary Parquet, CSV, QIPC, and NDJSON/JSONL files using a checked-pool session
+        seed_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        orders_schema = Querious::Columnar::Schema.new([
+          Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
+          Querious::Columnar::Field.new("city", Querious::Columnar::DataType.utf8_view, nullable: false),
+          Querious::Columnar::Field.new("price", Querious::Columnar::DataType.float64, nullable: false),
+        ])
+        seed_batch = Querious::Columnar::RecordBatch.new(orders_schema, [
+          Querious::Columnar::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool),
+          Querious::Columnar::Utf8ViewArray.from_values(["nyc", "sf", "nyc"], pool: pool),
+          Querious::Columnar::Float64Array.from_values([12.5, 30.0, 17.5], pool: pool),
+        ] of Querious::Columnar::ColumnArray)
+        seed_tbl = seed_session.register_batches("seed", orders_schema, [seed_batch])
+        begin
+          seed_session.write_parquet(seed_session.table("seed"), parquet_path)
+          seed_session.write_csv(seed_session.table("seed"), csv_path)
+          seed_session.write_ipc(seed_session.table("seed"), qipc_path)
+        ensure
+          seed_tbl.release
+        end
+
+        ndjson_content = <<-JSONL
+        {"id":1,"city":"nyc","price":12.5}
+        {"id":2,"city":"sf","price":30.0}
+        {"id":3,"city":"nyc","price":17.5}
+        JSONL
+        File.write(ndjson_path, ndjson_content + "\n")
+        File.write(jsonl_path, ndjson_content + "\n")
+
+        File.write(sql_file, "-- Test script\nSELECT city, SUM(price) AS total FROM orders GROUP BY city ORDER BY city ASC;\n")
+
+        # 1. Interactive execute_input testing
+        app_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        buf = IO::Memory.new
+        app = Querious::CLI::App.new(app_session, io: buf)
+
+        app.execute_input("\\help").should be_true
+        buf.to_s.should contain("\\dt")
+        buf.clear
+
+        app.execute_input("\\load #{parquet_path} as orders").should be_true
+        buf.to_s.should contain("Loaded")
+        buf.to_s.should contain("orders")
+        buf.clear
+
+        app.execute_input("\\load #{csv_path}").should be_true
+        buf.to_s.should contain("items")
+        buf.clear
+
+        app.execute_input("\\load #{qipc_path} as metrics").should be_true
+        buf.to_s.should contain("metrics")
+        buf.clear
+
+        app.execute_input("\\load #{ndjson_path} as events").should be_true
+        buf.to_s.should contain("events")
+        buf.clear
+
+        app.execute_input("\\load #{jsonl_path}").should be_true
+        buf.to_s.should contain("logs")
+        buf.clear
+
+        app.execute_input("\\dt").should be_true
+        dt_out = buf.to_s
+        dt_out.should contain("orders")
+        dt_out.should contain("items")
+        dt_out.should contain("metrics")
+        dt_out.should contain("events")
+        dt_out.should contain("logs")
+        buf.clear
+
+        app.execute_input("\\d orders").should be_true
+        d_out = buf.to_s
+        d_out.should contain("city")
+        d_out.should contain("price")
+        d_out.should contain("Int64")
+        buf.clear
+
+        app.execute_input("\\timing").should be_true
+        app.timing?.should be_true
+        buf.to_s.should contain("Timing is on.")
+        buf.clear
+
+        app.execute_input("\\format json").should be_true
+        app.format.should eq(Querious::CLI::OutputFormat::Json)
+        buf.clear
+
+        app.execute_input("SELECT city, SUM(price) AS total FROM orders GROUP BY city ORDER BY total DESC;").should be_true
+        lines = buf.to_s.lines
+        # 2 NDJSON rows + 1 timing line
+        lines.size.should eq(3)
+        JSON.parse(lines[0])["total"].as_f.should eq(30.0)
+        lines[2].should match(/^Time: \d+\.\d+ ms$/)
+        buf.clear
+
+        # Query loaded NDJSON table as well
+        app.execute_input("SELECT city, SUM(price) AS total FROM events GROUP BY city ORDER BY city ASC;").should be_true
+        ev_lines = buf.to_s.lines
+        ev_lines.size.should eq(3)
+        JSON.parse(ev_lines[0])["city"].as_s.should eq("nyc")
+        JSON.parse(ev_lines[0])["total"].as_f.should eq(30.0)
+        JSON.parse(ev_lines[1])["city"].as_s.should eq("sf")
+        JSON.parse(ev_lines[1])["total"].as_f.should eq(30.0)
+        buf.clear
+
+        app.execute_input("\\q").should be_false
+        app.execute_input("exit").should be_false
+
+        # 2. CLI run_argv testing (--version, --help, --load + --format + --timing + -c, -f)
+        cli_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        cli_out = IO::Memory.new
+        cli_app = Querious::CLI::App.new(cli_session, io: cli_out)
+
+        cli_app.run_argv(["--version"], cli_out).should eq(0)
+        cli_out.to_s.should contain("querious #{Querious::VERSION}")
+        cli_out.clear
+
+        cli_app.run_argv(["--help"], cli_out).should eq(0)
+        cli_out.to_s.should contain("--format")
+        cli_out.clear
+
+        code = cli_app.run_argv([
+          "--load", parquet_path,
+          "--format", "csv",
+          "--timing",
+          "-c", "SELECT city, COUNT(*) AS cnt FROM orders GROUP BY city ORDER BY city ASC",
+        ], cli_out)
+        code.should eq(0)
+        csv_lines = cli_out.to_s.lines
+        csv_lines[0].should eq("city,cnt")
+        csv_lines[1].should eq("nyc,2")
+        csv_lines[2].should eq("sf,1")
+        csv_lines[3].should match(/^Time: /)
+        cli_out.clear
+
+        # Execute script via -f
+        code_f = cli_app.run_argv(["--format", "markdown", "-f", sql_file], cli_out)
+        code_f.should eq(0)
+        cli_out.to_s.should contain("| city")
+        cli_out.to_s.should contain("nyc")
+        cli_out.to_s.should contain("30.0")
+        cli_out.clear
+
+        # Invalid SQL returns exit code 1
+        cli_app.run_argv(["-c", "SELECT * FROM no_such_table"], cli_out).should eq(1)
+        cli_out.to_s.should contain("Error:")
+      ensure
+        FileUtils.rm_rf(tmp_dir)
+      end
+    end
+  end
+end
