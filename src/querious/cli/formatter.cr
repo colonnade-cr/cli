@@ -8,64 +8,99 @@ module Querious
       Table
       Markdown
       Csv
+      Tsv
       Json
+      JsonArray
+      JsonPretty
+      Expanded
 
       def self.parse?(name : String) : OutputFormat?
         case name.strip.downcase
-        when "table", "box"   then Table
-        when "markdown", "md" then Markdown
-        when "csv"            then Csv
-        when "json", "ndjson" then Json
-        else                       nil
+        when "table", "box"              then Table
+        when "markdown", "md"            then Markdown
+        when "csv"                       then Csv
+        when "tsv"                       then Tsv
+        when "json", "ndjson", "jsonl"   then Json
+        when "json-array", "jsonarray"   then JsonArray
+        when "json-pretty", "jsonpretty" then JsonPretty
+        when "expanded", "vertical"      then Expanded
+        else                                  nil
         end
       end
 
       def to_s(io : IO) : Nil
         case self
-        when Table    then io << "table"
-        when Markdown then io << "markdown"
-        when Csv      then io << "csv"
-        when Json     then io << "json"
+        when Table      then io << "table"
+        when Markdown   then io << "markdown"
+        when Csv        then io << "csv"
+        when Tsv        then io << "tsv"
+        when Json       then io << "json"
+        when JsonArray  then io << "json-array"
+        when JsonPretty then io << "json-pretty"
+        when Expanded   then io << "expanded"
         end
       end
     end
 
     # Pure-Crystal columnar result formatter for `Schema` + `Array(RecordBatch)`
-    # and live `MaterializedView` snapshots.
+    # and live `MaterializedView` snapshots, supporting all Arrow primitive,
+    # temporal, decimal, binary, interval, null, and nested types.
     module TableFormatter
       extend self
 
       NULL_DISPLAY = "NULL"
+
+      ANSI_RESET  = "\e[0m"
+      ANSI_BOLD   = "\e[1m"
+      ANSI_DIM    = "\e[2m"
+      ANSI_CYAN   = "\e[36m"
+      ANSI_YELLOW = "\e[33m"
 
       # Formats `batches` according to `format` and returns the rendered string.
       def format(
         schema : Columnar::Schema,
         batches : Array(Columnar::RecordBatch),
         format : OutputFormat = OutputFormat::Table,
+        color : Bool = false,
+        max_rows : Int64 = 0_i64,
+        truncated : Bool = false,
       ) : String
         String.build do |io|
-          write(schema, batches, io, format)
+          write(schema, batches, io, format, color: color, max_rows: max_rows, truncated: truncated)
         end
       end
 
-      # Writes formatted `batches` to `io` and returns the total logical row count.
+      # Writes formatted `batches` to `io` and returns the total logical row count written.
       def write(
         schema : Columnar::Schema,
         batches : Array(Columnar::RecordBatch),
         io : IO,
         format : OutputFormat = OutputFormat::Table,
+        color : Bool = false,
+        max_rows : Int64 = 0_i64,
+        truncated : Bool = false,
       ) : Int64
         case format
         when .csv?
-          write_csv_batches(schema, batches, io)
+          write_csv_batches(schema, batches, io, max_rows)
+        when .tsv?
+          write_tsv_batches(schema, batches, io, max_rows)
         when .json?
-          write_json_batches(schema, batches, io)
+          write_json_batches(schema, batches, io, max_rows)
+        when .json_array?
+          write_json_array_batches(schema, batches, io, max_rows, pretty: false)
+        when .json_pretty?
+          write_json_array_batches(schema, batches, io, max_rows, pretty: true)
+        when .expanded?
+          rows, was_truncated = extract_display_rows(schema, batches, max_rows)
+          write_expanded_records(schema.column_names, rows, io, color: color, truncated: truncated || was_truncated)
+          rows.size.to_i64
         when .markdown?, .table?
-          rows = extract_display_rows(schema, batches)
+          rows, was_truncated = extract_display_rows(schema, batches, max_rows)
           right_aligned = schema.fields.map(&.data_type.numeric?)
           headers = schema.column_names
           if format.table?
-            write_box_table(headers, rows, right_aligned, io)
+            write_box_table(headers, rows, right_aligned, io, color: color, truncated: truncated || was_truncated)
           else
             write_markdown_table(headers, rows, right_aligned, io)
           end
@@ -82,27 +117,47 @@ module Querious
         io : IO,
         format : OutputFormat = OutputFormat::Table,
         right_aligned : Array(Bool)? = nil,
+        color : Bool = false,
       ) : Int64
         align = right_aligned || Array(Bool).new(headers.size, false)
         case format
         when .table?
-          write_box_table(headers, rows, align, io)
+          write_box_table(headers, rows, align, io, color: color)
         when .markdown?
           write_markdown_table(headers, rows, align, io)
         when .csv?
           write_csv_row(headers, io)
           rows.each { |r| write_csv_row(r, io) }
+        when .tsv?
+          write_tsv_row(headers, io)
+          rows.each { |r| write_tsv_row(r, io) }
         when .json?
           rows.each do |row|
             JSON.build(io) do |json|
               json.object do
                 headers.each_with_index do |h, idx|
-                  json.field(h, row[idx])
+                  json.field(h, row[idx]? || "")
                 end
               end
             end
             io << '\n'
           end
+        when .json_array?, .json_pretty?
+          indent = format.json_pretty? ? 2 : nil
+          JSON.build(io, indent: indent) do |json|
+            json.array do
+              rows.each do |row|
+                json.object do
+                  headers.each_with_index do |h, idx|
+                    json.field(h, row[idx]? || "")
+                  end
+                end
+              end
+            end
+          end
+          io << '\n'
+        when .expanded?
+          write_expanded_records(headers, rows, io, color: color)
         end
         rows.size.to_i64
       end
@@ -114,6 +169,7 @@ module Querious
         io : IO,
         clear_screen : Bool = false,
         format : OutputFormat = OutputFormat::Table,
+        color : Bool = false,
       ) : Nil
         io << "\e[2J\e[H" if clear_screen
 
@@ -134,6 +190,20 @@ module Querious
             end
             io << '\n'
           end
+        when .json_array?, .json_pretty?
+          indent = format.json_pretty? ? 2 : nil
+          JSON.build(io, indent: indent) do |json|
+            json.array do
+              active_rows.each do |row_hash|
+                json.object do
+                  schema.fields.each do |field|
+                    write_json_scalar(json, field.name, row_hash[field.name]?, field.data_type)
+                  end
+                end
+              end
+            end
+          end
+          io << '\n'
         when .csv?
           write_csv_row(headers, io)
           active_rows.each do |row_hash|
@@ -143,6 +213,23 @@ module Querious
             end
             write_csv_row(vals, io)
           end
+        when .tsv?
+          write_tsv_row(headers, io)
+          active_rows.each do |row_hash|
+            vals = schema.fields.map do |field|
+              raw = row_hash[field.name]?
+              raw.nil? ? "" : format_scalar_value(raw, field.data_type)
+            end
+            write_tsv_row(vals, io)
+          end
+        when .expanded?
+          str_rows = active_rows.map do |row_hash|
+            schema.fields.map do |field|
+              raw = row_hash[field.name]?
+              raw.nil? ? NULL_DISPLAY : format_scalar_value(raw, field.data_type)
+            end
+          end
+          write_expanded_records(headers, str_rows, io, color: color)
         when .markdown?, .table?
           str_rows = active_rows.map do |row_hash|
             schema.fields.map do |field|
@@ -151,7 +238,7 @@ module Querious
             end
           end
           if format.table?
-            write_box_table(headers, str_rows, right_aligned, io)
+            write_box_table(headers, str_rows, right_aligned, io, color: color)
           else
             write_markdown_table(headers, str_rows, right_aligned, io)
           end
@@ -167,44 +254,72 @@ module Querious
         rows : Array(Array(String)),
         right_aligned : Array(Bool),
         io : IO,
+        color : Bool = false,
+        truncated : Bool = false,
       ) : Nil
         if headers.empty?
-          io << "(0 columns, " << rows.size << (rows.size == 1 ? " row)\n" : " rows)\n")
+          io << "(0 columns, " << rows.size << (rows.size == 1 ? " row" : " rows")
+          io << ", truncated" if truncated
+          io << ")\n"
           return
         end
 
         widths = compute_widths(headers, rows)
 
         # Top border
-        write_horizontal_rule(io, widths, '┌', '┬', '┐')
+        write_horizontal_rule(io, widths, '┌', '┬', '┐', color)
 
         # Header row
-        io << '│'
+        write_border_char(io, '│', color)
         headers.each_with_index do |h, idx|
           io << ' '
-          write_padded(io, h, widths[idx], right_align: false)
-          io << " │"
+          if color
+            io << ANSI_BOLD << ANSI_CYAN
+            write_padded(io, h, widths[idx], right_align: false)
+            io << ANSI_RESET
+          else
+            write_padded(io, h, widths[idx], right_align: false)
+          end
+          io << ' '
+          write_border_char(io, '│', color)
         end
         io << '\n'
 
         # Header separator
-        write_horizontal_rule(io, widths, '├', '┼', '┤')
+        write_horizontal_rule(io, widths, '├', '┼', '┤', color)
 
         # Data rows
         rows.each do |row|
-          io << '│'
+          write_border_char(io, '│', color)
           widths.each_with_index do |w, idx|
             val = row[idx]? || NULL_DISPLAY
             io << ' '
-            write_padded(io, val, w, right_align: right_aligned[idx]? || false)
-            io << " │"
+            if color && val == NULL_DISPLAY
+              io << ANSI_DIM << ANSI_YELLOW
+              write_padded(io, val, w, right_align: right_aligned[idx]? || false)
+              io << ANSI_RESET
+            else
+              write_padded(io, val, w, right_align: right_aligned[idx]? || false)
+            end
+            io << ' '
+            write_border_char(io, '│', color)
           end
           io << '\n'
         end
 
         # Bottom border
-        write_horizontal_rule(io, widths, '└', '┴', '┘')
-        io << '(' << rows.size << (rows.size == 1 ? " row)\n" : " rows)\n")
+        write_horizontal_rule(io, widths, '└', '┴', '┘', color)
+        io << '(' << rows.size << (rows.size == 1 ? " row" : " rows")
+        io << ", truncated" if truncated
+        io << ")\n"
+      end
+
+      private def write_border_char(io : IO, ch : Char, color : Bool) : Nil
+        if color
+          io << ANSI_DIM << ch << ANSI_RESET
+        else
+          io << ch
+        end
       end
 
       private def write_horizontal_rule(
@@ -213,13 +328,17 @@ module Querious
         left : Char,
         mid : Char,
         right : Char,
+        color : Bool = false,
       ) : Nil
+        io << ANSI_DIM if color
         io << left
         widths.each_with_index do |w, idx|
           io << mid if idx > 0
           (w + 2).times { io << '─' }
         end
-        io << right << '\n'
+        io << right
+        io << ANSI_RESET if color
+        io << '\n'
       end
 
       private def write_padded(io : IO, text : String, width : Int32, right_align : Bool) : Nil
@@ -233,6 +352,58 @@ module Querious
           io << text
           pad.times { io << ' ' }
         end
+      end
+
+      # ------------------------------------------------------------------
+      # Expanded (\x) Vertical Record Rendering
+      # ------------------------------------------------------------------
+
+      private def write_expanded_records(
+        headers : Array(String),
+        rows : Array(Array(String)),
+        io : IO,
+        color : Bool = false,
+        truncated : Bool = false,
+      ) : Nil
+        if rows.empty?
+          io << "(0 rows"
+          io << ", truncated" if truncated
+          io << ")\n"
+          return
+        end
+
+        key_width = headers.empty? ? 0 : headers.max_of(&.size)
+        rows.each_with_index do |row, r_idx|
+          banner = "─[ RECORD #{r_idx + 1} ]"
+          io << ANSI_DIM if color
+          io << banner
+          pad_len = Math.max(4, key_width + 12 - banner.size)
+          pad_len.times { io << '─' }
+          io << ANSI_RESET if color
+          io << '\n'
+
+          headers.each_with_index do |h, c_idx|
+            val = row[c_idx]? || NULL_DISPLAY
+            if color
+              io << ANSI_BOLD << ANSI_CYAN
+              write_padded(io, h, key_width, right_align: false)
+              io << ANSI_RESET << ' ' << ANSI_DIM << '│' << ANSI_RESET << ' '
+              if val == NULL_DISPLAY
+                io << ANSI_DIM << ANSI_YELLOW << val << ANSI_RESET
+              else
+                io << val
+              end
+            else
+              write_padded(io, h, key_width, right_align: false)
+              io << " │ " << val
+            end
+            io << '\n'
+          end
+        end
+
+        io << '(' << rows.size << (rows.size == 1 ? " row" : " rows")
+        io << ", truncated" if truncated
+        io << ")\n"
       end
 
       # ------------------------------------------------------------------
@@ -293,24 +464,48 @@ module Querious
       end
 
       # ------------------------------------------------------------------
-      # RFC 4180 CSV Rendering
+      # RFC 4180 CSV & TSV Rendering
       # ------------------------------------------------------------------
 
       private def write_csv_batches(
         schema : Columnar::Schema,
         batches : Array(Columnar::RecordBatch),
         io : IO,
+        max_rows : Int64 = 0_i64,
       ) : Int64
         write_csv_row(schema.column_names, io)
         count = 0_i64
         row_buf = Array(String).new(schema.size, "")
 
         each_batch_row(batches) do |batch, r|
+          break if max_rows > 0 && count >= max_rows
           schema.fields.each_with_index do |field, c|
             col = batch[c]
             row_buf[c] = col.null?(r) ? "" : format_cell(col, r, field.data_type)
           end
           write_csv_row(row_buf, io)
+          count += 1
+        end
+        count
+      end
+
+      private def write_tsv_batches(
+        schema : Columnar::Schema,
+        batches : Array(Columnar::RecordBatch),
+        io : IO,
+        max_rows : Int64 = 0_i64,
+      ) : Int64
+        write_tsv_row(schema.column_names, io)
+        count = 0_i64
+        row_buf = Array(String).new(schema.size, "")
+
+        each_batch_row(batches) do |batch, r|
+          break if max_rows > 0 && count >= max_rows
+          schema.fields.each_with_index do |field, c|
+            col = batch[c]
+            row_buf[c] = col.null?(r) ? "" : format_cell(col, r, field.data_type)
+          end
+          write_tsv_row(row_buf, io)
           count += 1
         end
         count
@@ -336,6 +531,21 @@ module Querious
         io << '\n'
       end
 
+      private def write_tsv_row(cells : Array(String), io : IO) : Nil
+        cells.each_with_index do |cell, idx|
+          io << '\t' if idx > 0
+          cell.each_char do |ch|
+            case ch
+            when '\t' then io << "\\t"
+            when '\n' then io << "\\n"
+            when '\r' then io << "\\r"
+            else           io << ch
+            end
+          end
+        end
+        io << '\n'
+      end
+
       private def needs_csv_quoting?(value : String) : Bool
         value.each_char do |ch|
           return true if ch == ',' || ch == '"' || ch == '\n' || ch == '\r'
@@ -344,16 +554,18 @@ module Querious
       end
 
       # ------------------------------------------------------------------
-      # NDJSON Rendering
+      # NDJSON, JSON Array, & Pretty JSON Rendering
       # ------------------------------------------------------------------
 
       private def write_json_batches(
         schema : Columnar::Schema,
         batches : Array(Columnar::RecordBatch),
         io : IO,
+        max_rows : Int64 = 0_i64,
       ) : Int64
         count = 0_i64
         each_batch_row(batches) do |batch, r|
+          break if max_rows > 0 && count >= max_rows
           JSON.build(io) do |json|
             json.object do
               schema.fields.each_with_index do |field, c|
@@ -367,6 +579,32 @@ module Querious
         count
       end
 
+      private def write_json_array_batches(
+        schema : Columnar::Schema,
+        batches : Array(Columnar::RecordBatch),
+        io : IO,
+        max_rows : Int64 = 0_i64,
+        pretty : Bool = false,
+      ) : Int64
+        count = 0_i64
+        indent = pretty ? 2 : nil
+        JSON.build(io, indent: indent) do |json|
+          json.array do
+            each_batch_row(batches) do |batch, r|
+              break if max_rows > 0 && count >= max_rows
+              json.object do
+                schema.fields.each_with_index do |field, c|
+                  write_json_cell(json, field.name, batch[c], r, field.data_type)
+                end
+              end
+              count += 1
+            end
+          end
+        end
+        io << '\n'
+        count
+      end
+
       private def write_json_cell(
         json : JSON::Builder,
         name : String,
@@ -374,56 +612,99 @@ module Querious
         r : Int32,
         data_type : Columnar::DataType,
       ) : Nil
+        json.field(name) do
+          write_json_value(json, col, r, data_type)
+        end
+      end
+
+      private def write_json_value(
+        json : JSON::Builder,
+        col : Columnar::ColumnArray,
+        r : Int32,
+        data_type : Columnar::DataType,
+      ) : Nil
         if col.is_a?(Columnar::ConstantArray)
-          write_json_cell(json, name, col.value, 0, data_type)
+          write_json_value(json, col.value, 0, data_type)
           return
         end
 
-        if col.null?(r)
-          json.field(name) { json.null }
+        if col.is_a?(Columnar::NullColumnArray) || col.null?(r)
+          json.null
           return
         end
 
         case col
-        when Columnar::BooleanArray then json.field(name, col.raw_value(r))
-        when Columnar::Int8Array    then json.field(name, col.raw_value(r))
-        when Columnar::Int16Array   then json.field(name, col.raw_value(r))
+        when Columnar::BooleanArray then json.bool(col.raw_value(r))
+        when Columnar::Int8Array    then json.number(col.raw_value(r))
+        when Columnar::Int16Array   then json.number(col.raw_value(r))
         when Columnar::Int32Array
           if data_type.kind.date32?
-            json.field(name, format_date32(col.raw_value(r)))
+            json.string(format_date32(col.raw_value(r)))
           else
-            json.field(name, col.raw_value(r))
+            json.number(col.raw_value(r))
           end
         when Columnar::Int64Array
           if data_type.kind.timestamp?
-            json.field(name, format_timestamp(col.raw_value(r), data_type.time_unit))
+            json.string(format_timestamp(col.raw_value(r), data_type.time_unit))
           elsif data_type.kind.duration?
-            json.field(name, format_duration(col.raw_value(r), data_type.time_unit))
+            json.string(format_duration(col.raw_value(r), data_type.time_unit))
           else
-            json.field(name, col.raw_value(r))
+            json.number(col.raw_value(r))
           end
-        when Columnar::UInt8Array  then json.field(name, col.raw_value(r))
-        when Columnar::UInt16Array then json.field(name, col.raw_value(r))
-        when Columnar::UInt32Array then json.field(name, col.raw_value(r))
-        when Columnar::UInt64Array then json.field(name, col.raw_value(r))
+        when Columnar::UInt8Array  then json.number(col.raw_value(r))
+        when Columnar::UInt16Array then json.number(col.raw_value(r))
+        when Columnar::UInt32Array then json.number(col.raw_value(r))
+        when Columnar::UInt64Array then json.number(col.raw_value(r))
         when Columnar::Float32Array
           v = col.raw_value(r)
-          if v.nan? || v.infinite?
-            json.field(name) { json.null }
-          else
-            json.field(name, v)
-          end
+          (v.nan? || v.infinite?) ? json.null : json.number(v)
         when Columnar::Float64Array
           v = col.raw_value(r)
-          if v.nan? || v.infinite?
-            json.field(name) { json.null }
-          else
-            json.field(name, v)
-          end
+          (v.nan? || v.infinite?) ? json.null : json.number(v)
+        when Columnar::Decimal128Array
+          json.raw(col.format_value(r))
         when Columnar::Utf8ViewArray
-          json.field(name, String.new(col.raw_bytes(r)))
+          json.string(String.new(col.raw_bytes(r)))
+        when Columnar::BinaryViewArray
+          json.string("0x#{col.raw_bytes(r).hexstring}")
+        when Columnar::IntervalArray
+          json.string(format_interval(col, r))
+        when Columnar::ListArray
+          s, e = col.value_range(r)
+          elem_dt = col.values.data_type
+          json.array do
+            (s...e).each do |idx|
+              write_json_value(json, col.values, idx, elem_dt)
+            end
+          end
+        when Columnar::StructArray
+          json.object do
+            col.field_names.each_with_index do |fname, fi|
+              child = col.children[fi]
+              json.field(fname) do
+                write_json_value(json, child, r, child.data_type)
+              end
+            end
+          end
+        when Columnar::MapArray
+          s, e = col.entry_range(r)
+          keys_col = col.keys
+          vals_col = col.values
+          key_dt = keys_col.data_type
+          val_dt = vals_col.data_type
+          json.object do
+            (s...e).each do |idx|
+              key_str = keys_col.null?(idx) ? NULL_DISPLAY : format_cell(keys_col, idx, key_dt)
+              json.field(key_str) do
+                write_json_value(json, vals_col, idx, val_dt)
+              end
+            end
+          end
+        when Columnar::DictionaryArray
+          k = col.keys.raw_value(r)
+          write_json_value(json, col.values, k, col.values.data_type)
         else
-          json.field(name, format_cell(col, r, data_type))
+          json.string(format_cell(col, r, data_type))
         end
       end
 
@@ -452,6 +733,12 @@ module Querious
           else
             json.field(name, val)
           end
+        when Int128
+          if data_type.decimal128?
+            json.field(name) { json.raw(Columnar::Decimal128Array.format_i128(val, data_type.decimal_scale)) }
+          else
+            json.field(name, val.to_s)
+          end
         when UInt8  then json.field(name, val)
         when UInt16 then json.field(name, val)
         when UInt32 then json.field(name, val)
@@ -461,6 +748,9 @@ module Querious
         when Float64
           (val.nan? || val.infinite?) ? json.field(name) { json.null } : json.field(name, val)
         when String then json.field(name, val)
+        when Bytes  then json.field(name, "0x#{val.hexstring}")
+        when Columnar::IntervalMonthDayNano
+          json.field(name, val.to_s)
         end
       end
 
@@ -471,16 +761,22 @@ module Querious
       private def extract_display_rows(
         schema : Columnar::Schema,
         batches : Array(Columnar::RecordBatch),
-      ) : Array(Array(String))
+        max_rows : Int64 = 0_i64,
+      ) : {Array(Array(String)), Bool}
         rows = [] of Array(String)
+        truncated = false
         each_batch_row(batches) do |batch, r|
+          if max_rows > 0 && rows.size.to_i64 >= max_rows
+            truncated = true
+            break
+          end
           row = Array(String).new(schema.size) do |c|
             col = batch[c]
             col.null?(r) ? NULL_DISPLAY : format_cell(col, r, schema.fields[c].data_type)
           end
           rows << row
         end
-        rows
+        {rows, truncated}
       end
 
       private def each_batch_row(batches : Array(Columnar::RecordBatch), &) : Nil
@@ -520,6 +816,8 @@ module Querious
           return col.value.null?(0) ? NULL_DISPLAY : format_cell(col.value, 0, data_type)
         end
 
+        return NULL_DISPLAY if col.is_a?(Columnar::NullColumnArray) || col.null?(r)
+
         case col
         when Columnar::BooleanArray then col.raw_value(r) ? "true" : "false"
         when Columnar::Int8Array    then col.raw_value(r).to_s
@@ -536,16 +834,75 @@ module Querious
           else
             v.to_s
           end
-        when Columnar::UInt8Array   then col.raw_value(r).to_s
-        when Columnar::UInt16Array  then col.raw_value(r).to_s
-        when Columnar::UInt32Array  then col.raw_value(r).to_s
-        when Columnar::UInt64Array  then col.raw_value(r).to_s
-        when Columnar::Float32Array then col.raw_value(r).to_s
-        when Columnar::Float64Array then col.raw_value(r).to_s
+        when Columnar::UInt8Array      then col.raw_value(r).to_s
+        when Columnar::UInt16Array     then col.raw_value(r).to_s
+        when Columnar::UInt32Array     then col.raw_value(r).to_s
+        when Columnar::UInt64Array     then col.raw_value(r).to_s
+        when Columnar::Float32Array    then col.raw_value(r).to_s
+        when Columnar::Float64Array    then col.raw_value(r).to_s
+        when Columnar::Decimal128Array then col.format_value(r)
         when Columnar::Utf8ViewArray
           String.new(col.raw_bytes(r))
+        when Columnar::BinaryViewArray
+          "0x#{col.raw_bytes(r).hexstring}"
+        when Columnar::IntervalArray
+          format_interval(col, r)
+        when Columnar::ListArray
+          s, e = col.value_range(r)
+          elem_dt = col.values.data_type
+          String.build do |io|
+            io << '['
+            (s...e).each do |idx|
+              io << ", " if idx > s
+              io << (col.values.null?(idx) ? NULL_DISPLAY : format_cell(col.values, idx, elem_dt))
+            end
+            io << ']'
+          end
+        when Columnar::StructArray
+          String.build do |io|
+            io << '{'
+            col.field_names.each_with_index do |fname, fi|
+              io << ", " if fi > 0
+              child = col.children[fi]
+              val_s = child.null?(r) ? NULL_DISPLAY : format_cell(child, r, child.data_type)
+              io << fname << ": " << val_s
+            end
+            io << '}'
+          end
+        when Columnar::MapArray
+          s, e = col.entry_range(r)
+          keys_col = col.keys
+          vals_col = col.values
+          key_dt = keys_col.data_type
+          val_dt = vals_col.data_type
+          String.build do |io|
+            io << '{'
+            (s...e).each do |idx|
+              io << ", " if idx > s
+              ks = keys_col.null?(idx) ? NULL_DISPLAY : format_cell(keys_col, idx, key_dt)
+              vs = vals_col.null?(idx) ? NULL_DISPLAY : format_cell(vals_col, idx, val_dt)
+              io << ks << ": " << vs
+            end
+            io << '}'
+          end
+        when Columnar::DictionaryArray
+          k = col.keys.raw_value(r)
+          col.values.null?(k) ? NULL_DISPLAY : format_cell(col.values, k, col.values.data_type)
         else
           "<#{col.data_type}>"
+        end
+      end
+
+      private def format_interval(col : Columnar::IntervalArray, r : Int32) : String
+        case col.unit
+        when .year_month?
+          "#{col.raw_year_month(r)}m"
+        when .day_time?
+          col.raw_day_time(r).to_s
+        when .month_day_nano?
+          col.raw_month_day_nano(r).to_s
+        else
+          col[r].to_s
         end
       end
 
@@ -562,13 +919,19 @@ module Querious
           else
             val.to_s
           end
+        when Int128
+          data_type.decimal128? ? Columnar::Decimal128Array.format_i128(val, data_type.decimal_scale) : val.to_s
+        when Bytes
+          "0x#{val.hexstring}"
+        when Columnar::IntervalMonthDayNano
+          val.to_s
         else
           val.to_s
         end
       end
 
       private def format_date32(days : Int32) : String
-        Time.unix(days.to_i64 * 86_400_i64).to_s("%Y-%m-%d")
+        Time.unix(days.to_i64 * 86_400_i64).to_utc.to_s("%Y-%m-%d")
       rescue
         days.to_s
       end
@@ -576,10 +939,10 @@ module Querious
       private def format_timestamp(value : Int64, unit : Columnar::TimeUnit?) : String
         u = unit || Columnar::TimeUnit::Nanosecond
         t = case u
-            when .second?      then Time.unix(value)
-            when .millisecond? then Time.unix_ms(value)
-            when .microsecond? then Time.unix_ns(value * 1_000_i64)
-            else                    Time.unix_ns(value)
+            when .second?      then Time.unix(value).to_utc
+            when .millisecond? then Time.unix_ms(value).to_utc
+            when .microsecond? then Time.unix_ns(value * 1_000_i64).to_utc
+            else                    Time.unix_ns(value).to_utc
             end
         t.to_rfc3339
       rescue

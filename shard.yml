@@ -34,6 +34,12 @@ dependencies:
   querious-connectors:
     github: querious-cr/connectors
     branch: main
+  querious-vortex:
+    github: querious-cr/vortex
+    branch: main
+  querious-s3:
+    github: querious-cr/s3
+    branch: main
   reply:
     github: I3oris/reply
     version: ~> 0.4.0

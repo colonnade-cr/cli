@@ -1,0 +1,159 @@
+require "querious-engine"
+require "querious-object-store"
+require "querious-s3"
+
+module Querious
+  class Session
+    # Lists all registered catalog names in deterministic sorted order.
+    def registered_catalog_names : Array(String)
+      @mutex.synchronize { @catalogs.keys.sort! }
+    end
+
+    # Lists all registered scalar UDF names in deterministic sorted order.
+    def registered_udf_names : Array(String)
+      @mutex.synchronize { @udfs.keys.sort! }
+    end
+  end
+
+  module CLI
+    # `ObjectStore` adapter for `http://` and `https://` URIs registered on
+    # `ObjectStoreRegistry` (re-attaches the stripped scheme prefix before
+    # delegating to `IOStore::HttpObjectStore`).
+    class UriSchemeHttpStore
+      include IOStore::ObjectStore
+
+      getter scheme : String
+      getter inner : IOStore::HttpObjectStore
+
+      def initialize(@scheme : String, @inner : IOStore::HttpObjectStore = IOStore::HttpObjectStore.new(""))
+      end
+
+      def get(path : String) : Bytes
+        @inner.get(full_url(path))
+      end
+
+      def get_range(path : String, offset : Int64, length : Int64) : Bytes
+        @inner.get_range(full_url(path), offset, length)
+      end
+
+      def head_size(path : String) : Int64
+        @inner.head_size(full_url(path))
+      end
+
+      def head_meta(path : String) : IOStore::ObjectMeta
+        @inner.head_meta(full_url(path))
+      end
+
+      def put(path : String, data : Bytes) : Nil
+        @inner.put(full_url(path), data)
+      end
+
+      def list(prefix : String = "") : Array(String)
+        @inner.list(full_url(prefix))
+      end
+
+      def exists?(path : String) : Bool
+        @inner.exists?(full_url(path))
+      end
+
+      def delete(path : String) : Nil
+        @inner.delete(full_url(path))
+      end
+
+      def open_read_io(path : String) : IO
+        @inner.open_read_io(full_url(path))
+      end
+
+      private def full_url(path : String) : String
+        return path if path.starts_with?("http://") || path.starts_with?("https://")
+        "#{@scheme}://#{path}"
+      end
+    end
+
+    # `ObjectStore` router for `s3://bucket/key` URIs that lazily creates and
+    # caches per-bucket `IOStore::S3ObjectStore` instances configured from
+    # standard AWS environment variables (`AWS_REGION`, `AWS_DEFAULT_REGION`,
+    # `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+    # `AWS_SESSION_TOKEN`).
+    class S3UriRouterStore
+      include IOStore::ObjectStore
+
+      @mutex = Mutex.new
+      @stores = {} of String => IOStore::S3ObjectStore
+
+      def get(path : String) : Bytes
+        store, key = resolve_bucket(path)
+        store.get(key)
+      end
+
+      def get_range(path : String, offset : Int64, length : Int64) : Bytes
+        store, key = resolve_bucket(path)
+        store.get_range(key, offset, length)
+      end
+
+      def head_size(path : String) : Int64
+        store, key = resolve_bucket(path)
+        store.head_size(key)
+      end
+
+      def head_meta(path : String) : IOStore::ObjectMeta
+        store, key = resolve_bucket(path)
+        store.head_meta(key)
+      end
+
+      def put(path : String, data : Bytes) : Nil
+        store, key = resolve_bucket(path)
+        store.put(key, data)
+      end
+
+      def list(prefix : String = "") : Array(String)
+        store, key = resolve_bucket(prefix)
+        bucket = prefix.split('/', 2)[0]
+        store.list(key).map { |k| "#{bucket}/#{k}" }
+      end
+
+      def exists?(path : String) : Bool
+        store, key = resolve_bucket(path)
+        store.exists?(key)
+      end
+
+      def delete(path : String) : Nil
+        store, key = resolve_bucket(path)
+        store.delete(key)
+      end
+
+      def open_read_io(path : String) : IO
+        store, key = resolve_bucket(path)
+        store.open_read_io(key)
+      end
+
+      private def resolve_bucket(path : String) : {IOStore::S3ObjectStore, String}
+        clean = path.lstrip('/')
+        parts = clean.split('/', 2)
+        bucket = parts[0]
+        raise ArgumentError.new("Invalid S3 URI (missing bucket): s3://#{path}") if bucket.empty?
+        key = parts[1]? || ""
+
+        store = @mutex.synchronize do
+          @stores[bucket] ||= begin
+            region = ENV["AWS_REGION"]? || ENV["AWS_DEFAULT_REGION"]? || "us-east-1"
+            endpoint = ENV["AWS_ENDPOINT_URL"]?
+            access_key = ENV["AWS_ACCESS_KEY_ID"]?
+            secret_key = ENV["AWS_SECRET_ACCESS_KEY"]?
+            session_token = ENV["AWS_SESSION_TOKEN"]?
+            IOStore::S3ObjectStore.new(
+              bucket: bucket,
+              region: region,
+              access_key: access_key,
+              secret_key: secret_key,
+              session_token: session_token,
+              endpoint: endpoint,
+              path_style: !endpoint.nil?,
+            )
+          end
+        end
+        {store, key}
+      end
+    end
+  end
+end
