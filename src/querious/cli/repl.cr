@@ -649,7 +649,7 @@ module Querious
           num = m[1].to_f64
           unit = m[2]? || "b"
           mult = case unit
-                 when "b"            then 1_i64
+                 when "b"              then 1_i64
                  when "k", "kb", "kib" then 1024_i64
                  when "m", "mb", "mib" then 1024_i64 * 1024_i64
                  when "g", "gb", "gib" then 1024_i64 * 1024_i64 * 1024_i64
