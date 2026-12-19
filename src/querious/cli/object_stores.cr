@@ -1,6 +1,8 @@
 require "querious-engine"
-require "querious-object-store"
-require "querious-s3"
+require "object-store"
+require "object-store-s3"
+require "object-store-gcs"
+require "object-store-azure"
 
 module Querious
   class Session
@@ -71,7 +73,7 @@ module Querious
     end
 
     # `ObjectStore` router for `s3://bucket/key` URIs that lazily creates and
-    # caches per-bucket `IOStore::S3ObjectStore` instances configured from
+    # caches per-bucket `::ObjectStore::S3ObjectStore` instances configured from
     # standard AWS environment variables (`AWS_REGION`, `AWS_DEFAULT_REGION`,
     # `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
     # `AWS_SESSION_TOKEN`).
@@ -79,7 +81,7 @@ module Querious
       include IOStore::ObjectStore
 
       @mutex = Mutex.new
-      @stores = {} of String => IOStore::S3ObjectStore
+      @stores = {} of String => ::ObjectStore::S3ObjectStore
 
       def get(path : String) : Bytes
         store, key = resolve_bucket(path)
@@ -127,7 +129,7 @@ module Querious
         store.open_read_io(key)
       end
 
-      private def resolve_bucket(path : String) : {IOStore::S3ObjectStore, String}
+      private def resolve_bucket(path : String) : {::ObjectStore::S3ObjectStore, String}
         clean = path.lstrip('/')
         parts = clean.split('/', 2)
         bucket = parts[0]
@@ -141,7 +143,7 @@ module Querious
             access_key = ENV["AWS_ACCESS_KEY_ID"]?
             secret_key = ENV["AWS_SECRET_ACCESS_KEY"]?
             session_token = ENV["AWS_SESSION_TOKEN"]?
-            IOStore::S3ObjectStore.new(
+            ::ObjectStore::S3ObjectStore.new(
               bucket: bucket,
               region: region,
               access_key: access_key,
@@ -150,6 +152,141 @@ module Querious
               endpoint: endpoint,
               path_style: !endpoint.nil?,
             )
+          end
+        end
+        {store, key}
+      end
+    end
+
+    # `ObjectStore` router for `gs://bucket/key` URIs lazily creating per-bucket
+    # `::ObjectStore::GCSObjectStore` instances.
+    class GCSUriRouterStore
+      include IOStore::ObjectStore
+
+      @mutex = Mutex.new
+      @stores = {} of String => ::ObjectStore::GCSObjectStore
+
+      def get(path : String) : Bytes
+        store, key = resolve_bucket(path)
+        store.get(key)
+      end
+
+      def get_range(path : String, offset : Int64, length : Int64) : Bytes
+        store, key = resolve_bucket(path)
+        store.get_range(key, offset, length)
+      end
+
+      def head_size(path : String) : Int64
+        store, key = resolve_bucket(path)
+        store.head_size(key)
+      end
+
+      def head_meta(path : String) : IOStore::ObjectMeta
+        store, key = resolve_bucket(path)
+        store.head_meta(key)
+      end
+
+      def put(path : String, data : Bytes) : Nil
+        store, key = resolve_bucket(path)
+        store.put(key, data)
+      end
+
+      def list(prefix : String = "") : Array(String)
+        store, key = resolve_bucket(prefix)
+        bucket = prefix.lstrip('/').split('/', 2)[0]
+        store.list(key).map { |k| "#{bucket}/#{k}" }
+      end
+
+      def exists?(path : String) : Bool
+        store, key = resolve_bucket(path)
+        store.exists?(key)
+      end
+
+      def delete(path : String) : Nil
+        store, key = resolve_bucket(path)
+        store.delete(key)
+      end
+
+      def open_read_io(path : String) : IO
+        store, key = resolve_bucket(path)
+        store.open_read_io(key)
+      end
+
+      private def resolve_bucket(path : String) : {::ObjectStore::GCSObjectStore, String}
+        clean = path.lstrip('/')
+        parts = clean.split('/', 2)
+        bucket = parts[0]
+        raise ArgumentError.new("Invalid GCS URI (missing bucket): gs://#{path}") if bucket.empty?
+        key = parts[1]? || ""
+        store = @mutex.synchronize do
+          @stores[bucket] ||= ::ObjectStore::GCSObjectStore.new(bucket: bucket)
+        end
+        {store, key}
+      end
+    end
+
+    # `ObjectStore` router for `az://container/key` and `abfs[s]://container@account.dfs.core.windows.net/key` URIs.
+    class AzureUriRouterStore
+      include IOStore::ObjectStore
+
+      @mutex = Mutex.new
+      @stores = {} of String => ::ObjectStore::AzureObjectStore
+
+      def get(path : String) : Bytes
+        store, key = resolve_container(path)
+        store.get(key)
+      end
+
+      def get_range(path : String, offset : Int64, length : Int64) : Bytes
+        store, key = resolve_container(path)
+        store.get_range(key, offset, length)
+      end
+
+      def head_size(path : String) : Int64
+        store, key = resolve_container(path)
+        store.head_size(key)
+      end
+
+      def head_meta(path : String) : IOStore::ObjectMeta
+        store, key = resolve_container(path)
+        store.head_meta(key)
+      end
+
+      def put(path : String, data : Bytes) : Nil
+        store, key = resolve_container(path)
+        store.put(key, data)
+      end
+
+      def list(prefix : String = "") : Array(String)
+        store, key = resolve_container(prefix)
+        head = prefix.lstrip('/').split('/', 2)[0]
+        store.list(key).map { |k| "#{head}/#{k}" }
+      end
+
+      def exists?(path : String) : Bool
+        store, key = resolve_container(path)
+        store.exists?(key)
+      end
+
+      def delete(path : String) : Nil
+        store, key = resolve_container(path)
+        store.delete(key)
+      end
+
+      def open_read_io(path : String) : IO
+        store, key = resolve_container(path)
+        store.open_read_io(key)
+      end
+
+      private def resolve_container(path : String) : {::ObjectStore::AzureObjectStore, String}
+        clean = path.lstrip('/')
+        parts = clean.split('/', 2)
+        authority = parts[0]
+        key = parts[1]? || ""
+        store = @mutex.synchronize do
+          @stores[authority] ||= begin
+            uri = authority.includes?('@') ? "abfs://#{authority}" : "az://#{authority}"
+            ::ObjectStore::AzureObjectStore.from_uri(uri)
           end
         end
         {store, key}

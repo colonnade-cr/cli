@@ -7,7 +7,9 @@ require "querious-delta"
 require "querious-functions"
 require "querious-connectors"
 require "querious-vortex"
-require "querious-s3"
+require "object-store-s3"
+require "object-store-gcs"
+require "object-store-azure"
 
 module Querious
   module CLI
@@ -1749,6 +1751,10 @@ module Querious
           @session.object_stores.resolve("s3://probe/key")
         rescue
           @session.register_object_store("s3", S3UriRouterStore.new)
+          @session.register_object_store("gs", GCSUriRouterStore.new)
+          @session.register_object_store("az", AzureUriRouterStore.new)
+          @session.register_object_store("abfs", AzureUriRouterStore.new)
+          @session.register_object_store("abfss", AzureUriRouterStore.new)
         end
       end
 

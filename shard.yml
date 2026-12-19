@@ -37,8 +37,14 @@ dependencies:
   querious-vortex:
     github: querious-cr/vortex
     branch: main
-  querious-s3:
-    github: querious-cr/s3
+  object-store-s3:
+    github: querious-cr/object-store-s3
+    branch: main
+  object-store-gcs:
+    github: querious-cr/object-store-gcs
+    branch: main
+  object-store-azure:
+    github: querious-cr/object-store-azure
     branch: main
   reply:
     github: I3oris/reply
