@@ -750,7 +750,8 @@ module Querious
       # Parses CLI arguments and executes RC scripts, commands, files, piped STDIN,
       # or the interactive REPL.
       # Returns process exit status (`0` on success, `1` on error).
-      def run_argv(args : Array(String), io : IO = @io, input : IO = STDIN) : Int32
+      def run_argv(args : Array(String), io : IO = @io, input : IO = STDIN, error_io : IO? = nil) : Int32
+        err = error_io || (io.same?(STDOUT) ? STDERR : io)
         commands = [] of String
         files = [] of String
         loads = [] of String
@@ -781,7 +782,7 @@ module Querious
           when "-c", "--command"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a SQL argument\n"
+              err << "Error: #{arg} requires a SQL argument\n"
               return 1
             end
             commands << args[idx]
@@ -789,7 +790,7 @@ module Querious
           when "-f", "--file"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a file path argument\n"
+              err << "Error: #{arg} requires a file path argument\n"
               return 1
             end
             files << args[idx]
@@ -797,17 +798,17 @@ module Querious
           when "-F", "--format"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a format argument\n"
+              err << "Error: #{arg} requires a format argument\n"
               return 1
             end
-            unless set_format_from_string(args[idx], io)
+            unless set_format_from_string(args[idx], err)
               return 1
             end
             idx += 1
           when "-l", "--load"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a file path argument\n"
+              err << "Error: #{arg} requires a file path argument\n"
               return 1
             end
             loads << args[idx]
@@ -815,31 +816,31 @@ module Querious
           when "-m", "--memory-limit"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a memory limit argument (e.g. 512m, 2g)\n"
+              err << "Error: #{arg} requires a memory limit argument (e.g. 512m, 2g)\n"
               return 1
             end
-            return 1 unless apply_memory_limit_arg(args[idx], io)
+            return 1 unless apply_memory_limit_arg(args[idx], err)
             idx += 1
           when "-b", "--batch-size"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires an integer batch size\n"
+              err << "Error: #{arg} requires an integer batch size\n"
               return 1
             end
-            return 1 unless apply_batch_size_arg(args[idx], io)
+            return 1 unless apply_batch_size_arg(args[idx], err)
             idx += 1
           when "--maxrows", "-r"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a non-negative integer argument\n"
+              err << "Error: #{arg} requires a non-negative integer argument\n"
               return 1
             end
-            return 1 unless apply_maxrows_arg(args[idx], io)
+            return 1 unless apply_maxrows_arg(args[idx], err)
             idx += 1
           when "-p", "--data-path"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a directory path argument\n"
+              err << "Error: #{arg} requires a directory path argument\n"
               return 1
             end
             @data_path = args[idx]
@@ -847,7 +848,7 @@ module Querious
           when "--rc"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a file path argument\n"
+              err << "Error: #{arg} requires a file path argument\n"
               return 1
             end
             rc_files << args[idx]
@@ -855,10 +856,10 @@ module Querious
           when "--threads"
             idx += 1
             if idx >= args.size
-              io << "Error: #{arg} requires a positive integer thread count\n"
+              err << "Error: #{arg} requires a positive integer thread count\n"
               return 1
             end
-            return 1 unless apply_threads_arg(args[idx], io)
+            return 1 unless apply_threads_arg(args[idx], err)
             idx += 1
           else
             if arg.starts_with?("--command=")
@@ -868,19 +869,19 @@ module Querious
               files << arg.lchop("--file=")
               idx += 1
             elsif arg.starts_with?("--format=")
-              return 1 unless set_format_from_string(arg.lchop("--format="), io)
+              return 1 unless set_format_from_string(arg.lchop("--format="), err)
               idx += 1
             elsif arg.starts_with?("--load=")
               loads << arg.lchop("--load=")
               idx += 1
             elsif arg.starts_with?("--memory-limit=")
-              return 1 unless apply_memory_limit_arg(arg.lchop("--memory-limit="), io)
+              return 1 unless apply_memory_limit_arg(arg.lchop("--memory-limit="), err)
               idx += 1
             elsif arg.starts_with?("--batch-size=")
-              return 1 unless apply_batch_size_arg(arg.lchop("--batch-size="), io)
+              return 1 unless apply_batch_size_arg(arg.lchop("--batch-size="), err)
               idx += 1
             elsif arg.starts_with?("--maxrows=")
-              return 1 unless apply_maxrows_arg(arg.lchop("--maxrows="), io)
+              return 1 unless apply_maxrows_arg(arg.lchop("--maxrows="), err)
               idx += 1
             elsif arg.starts_with?("--data-path=")
               @data_path = arg.lchop("--data-path=")
@@ -889,14 +890,14 @@ module Querious
               rc_files << arg.lchop("--rc=")
               idx += 1
             elsif arg.starts_with?("--threads=")
-              return 1 unless apply_threads_arg(arg.lchop("--threads="), io)
+              return 1 unless apply_threads_arg(arg.lchop("--threads="), err)
               idx += 1
             elsif !arg.starts_with?('-')
               # Positional `.sql` script file argument (datafusion-cli parity)
               files << arg
               idx += 1
             else
-              io << "Error: Unknown argument #{arg.inspect}\n"
+              err << "Error: Unknown argument #{arg.inspect}\n"
               return 1
             end
           end
@@ -942,7 +943,7 @@ module Querious
 
           0
         rescue ex
-          io << "Error: " << (ex.message || ex.class.name) << '\n'
+          err << "Error: " << (ex.message || ex.class.name) << '\n'
           1
         ensure
           close_output_file
