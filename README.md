@@ -6,7 +6,7 @@ Interactive multiline SQL REPL, columnar result formatter, live `MaterializedVie
 
 - **Interactive multiline SQL REPL (`Querious::CLI::App`):** Powered by `I3oris/reply` with syntax-aware multiline input, command history, `\dt` / `\d` / `\load` / `\timing` meta-commands, and non-interactive script/flag execution (`run_argv`).
 - **Rich output formatting (`Querious::CLI::TableFormatter`):** Renders `RecordBatch`es and live `MaterializedView` snapshots as Unicode tables, Markdown, CSV, or JSON with optional ANSI color and row truncation.
-- **Batteries-included data loading:** Pre-wired with `querious-parquet`, `querious-vortex`, `querious-delta`, `querious-connectors` (CSV/NDJSON/Listing), `querious-s3` (automatic object store URI setup via `object_stores.cr`), `querious-functions`, and `querious-metrics` (`EXPLAIN ANALYZE` & `system.*`).
+- **Batteries-included data loading:** Pre-wired with `arrow-parquet`, `arrow-vortex`, `arrow-delta`, `querious-connectors` (CSV/NDJSON/Listing), `object-store-s3` (automatic object store URI setup via `object_stores.cr`), `querious-functions`, and `querious-metrics` (`EXPLAIN ANALYZE` & `system.*`).
 - **Standalone executable target:** Builds the `querious` CLI binary directly via `targets.querious` (`src/querious_cli.cr`).
 
 ## Installation

@@ -1,7 +1,7 @@
 require "querious-engine"
 require "querious-metrics"
 require "arrow-parquet"
-require "querious-delta"
+require "arrow-delta"
 require "querious-functions"
 require "querious-connectors"
 require "arrow-vortex"
