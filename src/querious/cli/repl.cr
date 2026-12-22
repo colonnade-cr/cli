@@ -2,11 +2,11 @@ require "reply"
 require "./formatter"
 require "./object_stores"
 require "querious-engine"
-require "querious-parquet"
+require "arrow-parquet"
 require "querious-delta"
 require "querious-functions"
 require "querious-connectors"
-require "querious-vortex"
+require "arrow-vortex"
 require "object-store-s3"
 require "object-store-gcs"
 require "object-store-azure"
@@ -1661,7 +1661,7 @@ module Querious
         begin
           plan = @session.sql(rewritten_sql)
           stream = @session.execute_stream(plan)
-          batches = [] of Columnar::RecordBatch
+          batches = [] of Arrow::RecordBatch
           truncated = false
 
           begin

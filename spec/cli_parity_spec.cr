@@ -54,55 +54,55 @@ end
 describe "Querious::CLI::TableFormatter complex types & new formats" do
   it "formats List, Struct, Map, Dictionary, Decimal128, BinaryView, Interval, and Null arrays across all formats" do
     with_checked_pool do |pool|
-      list_arr = Querious::Columnar::ListArray.from_int64_lists([[1_i64, 2_i64], nil], pool: pool)
+      list_arr = Arrow::ListArray.from_int64_lists([[1_i64, 2_i64], nil], pool: pool)
 
       struct_children = [
-        Querious::Columnar::Utf8ViewArray.from_values(["x", "y"], pool: pool),
-        Querious::Columnar::Int64Array.from_values([10_i64, 20_i64], pool: pool),
-      ] of Querious::Columnar::ColumnArray
-      struct_arr = Querious::Columnar::StructArray.new(["k", "v"], struct_children)
+        Arrow::Utf8ViewArray.from_values(["x", "y"], pool: pool),
+        Arrow::Int64Array.from_values([10_i64, 20_i64], pool: pool),
+      ] of Arrow::ColumnArray
+      struct_arr = Arrow::StructArray.new(["k", "v"], struct_children)
 
-      map_builder = Querious::Columnar::MapArrayBuilder.new(2, pool: pool)
+      map_builder = Arrow::MapArrayBuilder.new(2, pool: pool)
       map_builder.append_map(2)
       map_builder.append_map(0)
-      map_keys = Querious::Columnar::Utf8ViewArray.from_values(["a", "b"], pool: pool)
-      map_vals = Querious::Columnar::Int64Array.from_values([1_i64, 2_i64], pool: pool)
+      map_keys = Arrow::Utf8ViewArray.from_values(["a", "b"], pool: pool)
+      map_vals = Arrow::Int64Array.from_values([1_i64, 2_i64], pool: pool)
       map_arr = map_builder.finish(map_keys, map_vals)
 
-      raw_dict_src = Querious::Columnar::Utf8ViewArray.from_nullable(["east", nil], pool: pool)
-      dict_arr = Querious::Columnar::DictionaryArray.encode(raw_dict_src, pool: pool)
+      raw_dict_src = Arrow::Utf8ViewArray.from_nullable(["east", nil], pool: pool)
+      dict_arr = Arrow::DictionaryArray.encode(raw_dict_src, pool: pool)
       raw_dict_src.release
 
-      dec_arr = Querious::Columnar::Decimal128Array.from_nullable(
+      dec_arr = Arrow::Decimal128Array.from_nullable(
         [12345_i128, nil],
         precision: 10,
         scale: 2,
         pool: pool,
       )
-      bin_arr = Querious::Columnar::BinaryViewArray.from_nullable(
+      bin_arr = Arrow::BinaryViewArray.from_nullable(
         [Bytes[0xde, 0xad, 0xbe, 0xef], nil],
         pool: pool,
       )
-      intv_arr = Querious::Columnar::IntervalArray.from_month_day_nano(
-        [Querious::Columnar::IntervalMonthDayNano.new(1, 2, 300_i64), nil],
+      intv_arr = Arrow::IntervalArray.from_month_day_nano(
+        [Arrow::IntervalMonthDayNano.new(1, 2, 300_i64), nil],
         pool: pool,
       )
-      null_arr = Querious::Columnar::NullColumnArray.new(2)
+      null_arr = Arrow::NullColumnArray.new(2)
 
-      schema = Querious::Columnar::Schema.new([
-        Querious::Columnar::Field.new("nums", list_arr.data_type, nullable: true),
-        Querious::Columnar::Field.new("pair", struct_arr.data_type, nullable: false),
-        Querious::Columnar::Field.new("meta", map_arr.data_type, nullable: true),
-        Querious::Columnar::Field.new("dict", dict_arr.data_type, nullable: true),
-        Querious::Columnar::Field.new("price", dec_arr.data_type, nullable: true),
-        Querious::Columnar::Field.new("raw", bin_arr.data_type, nullable: true),
-        Querious::Columnar::Field.new("span", intv_arr.data_type, nullable: true),
-        Querious::Columnar::Field.new("empty", null_arr.data_type, nullable: true),
+      schema = Arrow::Schema.new([
+        Arrow::Field.new("nums", list_arr.data_type, nullable: true),
+        Arrow::Field.new("pair", struct_arr.data_type, nullable: false),
+        Arrow::Field.new("meta", map_arr.data_type, nullable: true),
+        Arrow::Field.new("dict", dict_arr.data_type, nullable: true),
+        Arrow::Field.new("price", dec_arr.data_type, nullable: true),
+        Arrow::Field.new("raw", bin_arr.data_type, nullable: true),
+        Arrow::Field.new("span", intv_arr.data_type, nullable: true),
+        Arrow::Field.new("empty", null_arr.data_type, nullable: true),
       ])
 
-      batch = Querious::Columnar::RecordBatch.new(schema, [
+      batch = Arrow::RecordBatch.new(schema, [
         list_arr, struct_arr, map_arr, dict_arr, dec_arr, bin_arr, intv_arr, null_arr,
-      ] of Querious::Columnar::ColumnArray)
+      ] of Arrow::ColumnArray)
 
       begin
         # Table
@@ -214,15 +214,15 @@ describe "Querious::CLI::App datafusion-cli parity" do
         File.write(rc_file, "\\format csv\n")
         File.write(pos_file, "SELECT id FROM nums ORDER BY id ASC;\n")
 
-        nums_schema = Querious::Columnar::Schema.new([
-          Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
+        nums_schema = Arrow::Schema.new([
+          Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
         ])
-        b1 = Querious::Columnar::RecordBatch.new(nums_schema, [
-          Querious::Columnar::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool),
-        ] of Querious::Columnar::ColumnArray)
-        b2 = Querious::Columnar::RecordBatch.new(nums_schema, [
-          Querious::Columnar::Int64Array.from_values([4_i64, 5_i64, 6_i64], pool: pool),
-        ] of Querious::Columnar::ColumnArray)
+        b1 = Arrow::RecordBatch.new(nums_schema, [
+          Arrow::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool),
+        ] of Arrow::ColumnArray)
+        b2 = Arrow::RecordBatch.new(nums_schema, [
+          Arrow::Int64Array.from_values([4_i64, 5_i64, 6_i64], pool: pool),
+        ] of Arrow::ColumnArray)
         nums_tbl = session.register_batches("nums", nums_schema, [b1, b2])
 
         begin
@@ -328,16 +328,16 @@ describe "Querious::CLI::App datafusion-cli parity" do
       begin
         # Seed Parquet and Vortex files
         seed_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
-        schema = Querious::Columnar::Schema.new([
-          Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-          Querious::Columnar::Field.new("city", Querious::Columnar::DataType.utf8_view, nullable: false),
-          Querious::Columnar::Field.new("price", Querious::Columnar::DataType.float64, nullable: false),
+        schema = Arrow::Schema.new([
+          Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+          Arrow::Field.new("city", Arrow::DataType.utf8_view, nullable: false),
+          Arrow::Field.new("price", Arrow::DataType.float64, nullable: false),
         ])
-        batch = Querious::Columnar::RecordBatch.new(schema, [
-          Querious::Columnar::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool),
-          Querious::Columnar::Utf8ViewArray.from_values(["nyc", "sf", "nyc"], pool: pool),
-          Querious::Columnar::Float64Array.from_values([10.0, 25.0, 15.0], pool: pool),
-        ] of Querious::Columnar::ColumnArray)
+        batch = Arrow::RecordBatch.new(schema, [
+          Arrow::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool),
+          Arrow::Utf8ViewArray.from_values(["nyc", "sf", "nyc"], pool: pool),
+          Arrow::Float64Array.from_values([10.0, 25.0, 15.0], pool: pool),
+        ] of Arrow::ColumnArray)
         seed_tbl = seed_session.register_batches("seed", schema, [batch])
         begin
           seed_session.write_parquet(seed_session.table("seed"), parquet_path)

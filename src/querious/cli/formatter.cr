@@ -58,8 +58,8 @@ module Querious
 
       # Formats `batches` according to `format` and returns the rendered string.
       def format(
-        schema : Columnar::Schema,
-        batches : Array(Columnar::RecordBatch),
+        schema : Arrow::Schema,
+        batches : Array(Arrow::RecordBatch),
         format : OutputFormat = OutputFormat::Table,
         color : Bool = false,
         max_rows : Int64 = 0_i64,
@@ -72,8 +72,8 @@ module Querious
 
       # Writes formatted `batches` to `io` and returns the total logical row count written.
       def write(
-        schema : Columnar::Schema,
-        batches : Array(Columnar::RecordBatch),
+        schema : Arrow::Schema,
+        batches : Array(Arrow::RecordBatch),
         io : IO,
         format : OutputFormat = OutputFormat::Table,
         color : Bool = false,
@@ -468,8 +468,8 @@ module Querious
       # ------------------------------------------------------------------
 
       private def write_csv_batches(
-        schema : Columnar::Schema,
-        batches : Array(Columnar::RecordBatch),
+        schema : Arrow::Schema,
+        batches : Array(Arrow::RecordBatch),
         io : IO,
         max_rows : Int64 = 0_i64,
       ) : Int64
@@ -490,8 +490,8 @@ module Querious
       end
 
       private def write_tsv_batches(
-        schema : Columnar::Schema,
-        batches : Array(Columnar::RecordBatch),
+        schema : Arrow::Schema,
+        batches : Array(Arrow::RecordBatch),
         io : IO,
         max_rows : Int64 = 0_i64,
       ) : Int64
@@ -558,8 +558,8 @@ module Querious
       # ------------------------------------------------------------------
 
       private def write_json_batches(
-        schema : Columnar::Schema,
-        batches : Array(Columnar::RecordBatch),
+        schema : Arrow::Schema,
+        batches : Array(Arrow::RecordBatch),
         io : IO,
         max_rows : Int64 = 0_i64,
       ) : Int64
@@ -580,8 +580,8 @@ module Querious
       end
 
       private def write_json_array_batches(
-        schema : Columnar::Schema,
-        batches : Array(Columnar::RecordBatch),
+        schema : Arrow::Schema,
+        batches : Array(Arrow::RecordBatch),
         io : IO,
         max_rows : Int64 = 0_i64,
         pretty : Bool = false,
@@ -608,9 +608,9 @@ module Querious
       private def write_json_cell(
         json : JSON::Builder,
         name : String,
-        col : Columnar::ColumnArray,
+        col : Arrow::ColumnArray,
         r : Int32,
-        data_type : Columnar::DataType,
+        data_type : Arrow::DataType,
       ) : Nil
         json.field(name) do
           write_json_value(json, col, r, data_type)
@@ -619,31 +619,31 @@ module Querious
 
       private def write_json_value(
         json : JSON::Builder,
-        col : Columnar::ColumnArray,
+        col : Arrow::ColumnArray,
         r : Int32,
-        data_type : Columnar::DataType,
+        data_type : Arrow::DataType,
       ) : Nil
-        if col.is_a?(Columnar::ConstantArray)
+        if col.is_a?(Arrow::ConstantArray)
           write_json_value(json, col.value, 0, data_type)
           return
         end
 
-        if col.is_a?(Columnar::NullColumnArray) || col.null?(r)
+        if col.is_a?(Arrow::NullColumnArray) || col.null?(r)
           json.null
           return
         end
 
         case col
-        when Columnar::BooleanArray then json.bool(col.raw_value(r))
-        when Columnar::Int8Array    then json.number(col.raw_value(r))
-        when Columnar::Int16Array   then json.number(col.raw_value(r))
-        when Columnar::Int32Array
+        when Arrow::BooleanArray then json.bool(col.raw_value(r))
+        when Arrow::Int8Array    then json.number(col.raw_value(r))
+        when Arrow::Int16Array   then json.number(col.raw_value(r))
+        when Arrow::Int32Array
           if data_type.kind.date32?
             json.string(format_date32(col.raw_value(r)))
           else
             json.number(col.raw_value(r))
           end
-        when Columnar::Int64Array
+        when Arrow::Int64Array
           if data_type.kind.timestamp?
             json.string(format_timestamp(col.raw_value(r), data_type.time_unit))
           elsif data_type.kind.duration?
@@ -651,25 +651,25 @@ module Querious
           else
             json.number(col.raw_value(r))
           end
-        when Columnar::UInt8Array  then json.number(col.raw_value(r))
-        when Columnar::UInt16Array then json.number(col.raw_value(r))
-        when Columnar::UInt32Array then json.number(col.raw_value(r))
-        when Columnar::UInt64Array then json.number(col.raw_value(r))
-        when Columnar::Float32Array
+        when Arrow::UInt8Array  then json.number(col.raw_value(r))
+        when Arrow::UInt16Array then json.number(col.raw_value(r))
+        when Arrow::UInt32Array then json.number(col.raw_value(r))
+        when Arrow::UInt64Array then json.number(col.raw_value(r))
+        when Arrow::Float32Array
           v = col.raw_value(r)
           (v.nan? || v.infinite?) ? json.null : json.number(v)
-        when Columnar::Float64Array
+        when Arrow::Float64Array
           v = col.raw_value(r)
           (v.nan? || v.infinite?) ? json.null : json.number(v)
-        when Columnar::Decimal128Array
+        when Arrow::Decimal128Array
           json.raw(col.format_value(r))
-        when Columnar::Utf8ViewArray
+        when Arrow::Utf8ViewArray
           json.string(String.new(col.raw_bytes(r)))
-        when Columnar::BinaryViewArray
+        when Arrow::BinaryViewArray
           json.string("0x#{col.raw_bytes(r).hexstring}")
-        when Columnar::IntervalArray
+        when Arrow::IntervalArray
           json.string(format_interval(col, r))
-        when Columnar::ListArray
+        when Arrow::ListArray
           s, e = col.value_range(r)
           elem_dt = col.values.data_type
           json.array do
@@ -677,7 +677,7 @@ module Querious
               write_json_value(json, col.values, idx, elem_dt)
             end
           end
-        when Columnar::StructArray
+        when Arrow::StructArray
           json.object do
             col.field_names.each_with_index do |fname, fi|
               child = col.children[fi]
@@ -686,7 +686,7 @@ module Querious
               end
             end
           end
-        when Columnar::MapArray
+        when Arrow::MapArray
           s, e = col.entry_range(r)
           keys_col = col.keys
           vals_col = col.values
@@ -700,7 +700,7 @@ module Querious
               end
             end
           end
-        when Columnar::DictionaryArray
+        when Arrow::DictionaryArray
           k = col.keys.raw_value(r)
           write_json_value(json, col.values, k, col.values.data_type)
         else
@@ -712,7 +712,7 @@ module Querious
         json : JSON::Builder,
         name : String,
         val : ScalarValue::RawValue,
-        data_type : Columnar::DataType,
+        data_type : Arrow::DataType,
       ) : Nil
         case val
         when Nil   then json.field(name) { json.null }
@@ -735,7 +735,7 @@ module Querious
           end
         when Int128
           if data_type.decimal128?
-            json.field(name) { json.raw(Columnar::Decimal128Array.format_i128(val, data_type.decimal_scale)) }
+            json.field(name) { json.raw(Arrow::Decimal128Array.format_i128(val, data_type.decimal_scale)) }
           else
             json.field(name, val.to_s)
           end
@@ -749,7 +749,7 @@ module Querious
           (val.nan? || val.infinite?) ? json.field(name) { json.null } : json.field(name, val)
         when String then json.field(name, val)
         when Bytes  then json.field(name, "0x#{val.hexstring}")
-        when Columnar::IntervalMonthDayNano
+        when Arrow::IntervalMonthDayNano
           json.field(name, val.to_s)
         end
       end
@@ -759,8 +759,8 @@ module Querious
       # ------------------------------------------------------------------
 
       private def extract_display_rows(
-        schema : Columnar::Schema,
-        batches : Array(Columnar::RecordBatch),
+        schema : Arrow::Schema,
+        batches : Array(Arrow::RecordBatch),
         max_rows : Int64 = 0_i64,
       ) : {Array(Array(String)), Bool}
         rows = [] of Array(String)
@@ -779,7 +779,7 @@ module Querious
         {rows, truncated}
       end
 
-      private def each_batch_row(batches : Array(Columnar::RecordBatch), &) : Nil
+      private def each_batch_row(batches : Array(Arrow::RecordBatch), &) : Nil
         batches.each do |batch|
           next if batch.empty?
           if sel = batch.selection
@@ -808,24 +808,24 @@ module Querious
       end
 
       private def format_cell(
-        col : Columnar::ColumnArray,
+        col : Arrow::ColumnArray,
         r : Int32,
-        data_type : Columnar::DataType,
+        data_type : Arrow::DataType,
       ) : String
-        if col.is_a?(Columnar::ConstantArray)
+        if col.is_a?(Arrow::ConstantArray)
           return col.value.null?(0) ? NULL_DISPLAY : format_cell(col.value, 0, data_type)
         end
 
-        return NULL_DISPLAY if col.is_a?(Columnar::NullColumnArray) || col.null?(r)
+        return NULL_DISPLAY if col.is_a?(Arrow::NullColumnArray) || col.null?(r)
 
         case col
-        when Columnar::BooleanArray then col.raw_value(r) ? "true" : "false"
-        when Columnar::Int8Array    then col.raw_value(r).to_s
-        when Columnar::Int16Array   then col.raw_value(r).to_s
-        when Columnar::Int32Array
+        when Arrow::BooleanArray then col.raw_value(r) ? "true" : "false"
+        when Arrow::Int8Array    then col.raw_value(r).to_s
+        when Arrow::Int16Array   then col.raw_value(r).to_s
+        when Arrow::Int32Array
           v = col.raw_value(r)
           data_type.kind.date32? ? format_date32(v) : v.to_s
-        when Columnar::Int64Array
+        when Arrow::Int64Array
           v = col.raw_value(r)
           if data_type.kind.timestamp?
             format_timestamp(v, data_type.time_unit)
@@ -834,20 +834,20 @@ module Querious
           else
             v.to_s
           end
-        when Columnar::UInt8Array      then col.raw_value(r).to_s
-        when Columnar::UInt16Array     then col.raw_value(r).to_s
-        when Columnar::UInt32Array     then col.raw_value(r).to_s
-        when Columnar::UInt64Array     then col.raw_value(r).to_s
-        when Columnar::Float32Array    then col.raw_value(r).to_s
-        when Columnar::Float64Array    then col.raw_value(r).to_s
-        when Columnar::Decimal128Array then col.format_value(r)
-        when Columnar::Utf8ViewArray
+        when Arrow::UInt8Array      then col.raw_value(r).to_s
+        when Arrow::UInt16Array     then col.raw_value(r).to_s
+        when Arrow::UInt32Array     then col.raw_value(r).to_s
+        when Arrow::UInt64Array     then col.raw_value(r).to_s
+        when Arrow::Float32Array    then col.raw_value(r).to_s
+        when Arrow::Float64Array    then col.raw_value(r).to_s
+        when Arrow::Decimal128Array then col.format_value(r)
+        when Arrow::Utf8ViewArray
           String.new(col.raw_bytes(r))
-        when Columnar::BinaryViewArray
+        when Arrow::BinaryViewArray
           "0x#{col.raw_bytes(r).hexstring}"
-        when Columnar::IntervalArray
+        when Arrow::IntervalArray
           format_interval(col, r)
-        when Columnar::ListArray
+        when Arrow::ListArray
           s, e = col.value_range(r)
           elem_dt = col.values.data_type
           String.build do |io|
@@ -858,7 +858,7 @@ module Querious
             end
             io << ']'
           end
-        when Columnar::StructArray
+        when Arrow::StructArray
           String.build do |io|
             io << '{'
             col.field_names.each_with_index do |fname, fi|
@@ -869,7 +869,7 @@ module Querious
             end
             io << '}'
           end
-        when Columnar::MapArray
+        when Arrow::MapArray
           s, e = col.entry_range(r)
           keys_col = col.keys
           vals_col = col.values
@@ -885,7 +885,7 @@ module Querious
             end
             io << '}'
           end
-        when Columnar::DictionaryArray
+        when Arrow::DictionaryArray
           k = col.keys.raw_value(r)
           col.values.null?(k) ? NULL_DISPLAY : format_cell(col.values, k, col.values.data_type)
         else
@@ -893,7 +893,7 @@ module Querious
         end
       end
 
-      private def format_interval(col : Columnar::IntervalArray, r : Int32) : String
+      private def format_interval(col : Arrow::IntervalArray, r : Int32) : String
         case col.unit
         when .year_month?
           "#{col.raw_year_month(r)}m"
@@ -906,7 +906,7 @@ module Querious
         end
       end
 
-      private def format_scalar_value(val : ScalarValue::RawValue, data_type : Columnar::DataType) : String
+      private def format_scalar_value(val : ScalarValue::RawValue, data_type : Arrow::DataType) : String
         case val
         when Nil   then NULL_DISPLAY
         when Bool  then val ? "true" : "false"
@@ -920,10 +920,10 @@ module Querious
             val.to_s
           end
         when Int128
-          data_type.decimal128? ? Columnar::Decimal128Array.format_i128(val, data_type.decimal_scale) : val.to_s
+          data_type.decimal128? ? Arrow::Decimal128Array.format_i128(val, data_type.decimal_scale) : val.to_s
         when Bytes
           "0x#{val.hexstring}"
-        when Columnar::IntervalMonthDayNano
+        when Arrow::IntervalMonthDayNano
           val.to_s
         else
           val.to_s
@@ -936,8 +936,8 @@ module Querious
         days.to_s
       end
 
-      private def format_timestamp(value : Int64, unit : Columnar::TimeUnit?) : String
-        u = unit || Columnar::TimeUnit::Nanosecond
+      private def format_timestamp(value : Int64, unit : Arrow::TimeUnit?) : String
+        u = unit || Arrow::TimeUnit::Nanosecond
         t = case u
             when .second?      then Time.unix(value).to_utc
             when .millisecond? then Time.unix_ms(value).to_utc
@@ -949,8 +949,8 @@ module Querious
         value.to_s
       end
 
-      private def format_duration(value : Int64, unit : Columnar::TimeUnit?) : String
-        u = unit || Columnar::TimeUnit::Nanosecond
+      private def format_duration(value : Int64, unit : Arrow::TimeUnit?) : String
+        u = unit || Arrow::TimeUnit::Nanosecond
         suffix = case u
                  when .second?      then "s"
                  when .millisecond? then "ms"

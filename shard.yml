@@ -22,8 +22,8 @@ dependencies:
   querious-metrics:
     github: querious-cr/metrics
     branch: main
-  querious-parquet:
-    github: querious-cr/parquet
+  arrow-parquet:
+    github: arrow-cr/arrow-parquet
     branch: main
   querious-delta:
     github: querious-cr/delta
@@ -34,17 +34,17 @@ dependencies:
   querious-connectors:
     github: querious-cr/connectors
     branch: main
-  querious-vortex:
-    github: querious-cr/vortex
+  arrow-vortex:
+    github: arrow-cr/arrow-vortex
     branch: main
   object-store-s3:
-    github: querious-cr/object-store-s3
+    github: object-store-cr/object-store-s3
     branch: main
   object-store-gcs:
-    github: querious-cr/object-store-gcs
+    github: object-store-cr/object-store-gcs
     branch: main
   object-store-azure:
-    github: querious-cr/object-store-azure
+    github: object-store-cr/object-store-azure
     branch: main
   reply:
     github: I3oris/reply

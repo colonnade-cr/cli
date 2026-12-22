@@ -107,26 +107,26 @@ begin
   #     nyc:    cnt=3, sum=254.75
   #     sf:     cnt=2, sum=449.50
 
-  pool = Querious::Columnar::MemoryPool.new
+  pool = Arrow::MemoryPool.new
   begin
     seed_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
-    schema = Querious::Columnar::Schema.new([
-      Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-      Querious::Columnar::Field.new("city", Querious::Columnar::DataType.utf8_view, nullable: false),
-      Querious::Columnar::Field.new("category", Querious::Columnar::DataType.utf8_view, nullable: false),
-      Querious::Columnar::Field.new("amount", Querious::Columnar::DataType.float64, nullable: false),
-      Querious::Columnar::Field.new("active", Querious::Columnar::DataType.boolean, nullable: false),
-      Querious::Columnar::Field.new("note", Querious::Columnar::DataType.utf8_view, nullable: false),
+    schema = Arrow::Schema.new([
+      Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+      Arrow::Field.new("city", Arrow::DataType.utf8_view, nullable: false),
+      Arrow::Field.new("category", Arrow::DataType.utf8_view, nullable: false),
+      Arrow::Field.new("amount", Arrow::DataType.float64, nullable: false),
+      Arrow::Field.new("active", Arrow::DataType.boolean, nullable: false),
+      Arrow::Field.new("note", Arrow::DataType.utf8_view, nullable: false),
     ])
 
-    batch = Querious::Columnar::RecordBatch.new(schema, [
-      Querious::Columnar::Int64Array.from_values(rows.map(&.[0]), pool: pool),
-      Querious::Columnar::Utf8ViewArray.from_values(rows.map(&.[1]), pool: pool),
-      Querious::Columnar::Utf8ViewArray.from_values(rows.map(&.[2]), pool: pool),
-      Querious::Columnar::Float64Array.from_values(rows.map(&.[3]), pool: pool),
-      Querious::Columnar::BooleanArray.from_values(rows.map(&.[4]), pool: pool),
-      Querious::Columnar::Utf8ViewArray.from_values(rows.map(&.[5]), pool: pool),
-    ] of Querious::Columnar::ColumnArray)
+    batch = Arrow::RecordBatch.new(schema, [
+      Arrow::Int64Array.from_values(rows.map(&.[0]), pool: pool),
+      Arrow::Utf8ViewArray.from_values(rows.map(&.[1]), pool: pool),
+      Arrow::Utf8ViewArray.from_values(rows.map(&.[2]), pool: pool),
+      Arrow::Float64Array.from_values(rows.map(&.[3]), pool: pool),
+      Arrow::BooleanArray.from_values(rows.map(&.[4]), pool: pool),
+      Arrow::Utf8ViewArray.from_values(rows.map(&.[5]), pool: pool),
+    ] of Arrow::ColumnArray)
 
     tbl = seed_session.register_batches("seed_orders", schema, [batch])
     begin

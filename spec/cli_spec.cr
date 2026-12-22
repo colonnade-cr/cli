@@ -5,17 +5,17 @@ require "json"
 describe "Querious::CLI::TableFormatter" do
   it "formats RecordBatches in Table, Markdown, Csv, and Json modes including NULLs and SelectionVectors" do
     with_checked_pool do |pool|
-      schema = Querious::Columnar::Schema.new([
-        Querious::Columnar::Field.new("name", Querious::Columnar::DataType.utf8_view, nullable: true),
-        Querious::Columnar::Field.new("score", Querious::Columnar::DataType.int64, nullable: true),
-        Querious::Columnar::Field.new("active", Querious::Columnar::DataType.boolean, nullable: false),
+      schema = Arrow::Schema.new([
+        Arrow::Field.new("name", Arrow::DataType.utf8_view, nullable: true),
+        Arrow::Field.new("score", Arrow::DataType.int64, nullable: true),
+        Arrow::Field.new("active", Arrow::DataType.boolean, nullable: false),
       ])
 
-      batch = Querious::Columnar::RecordBatch.new(schema, [
-        Querious::Columnar::Utf8ViewArray.from_nullable(["alice", "bob, \"jr\"", nil], pool: pool),
-        Querious::Columnar::Int64Array.from_nullable([100_i64, 5_i64, nil], pool: pool),
-        Querious::Columnar::BooleanArray.from_values([true, false, true], pool: pool),
-      ] of Querious::Columnar::ColumnArray)
+      batch = Arrow::RecordBatch.new(schema, [
+        Arrow::Utf8ViewArray.from_nullable(["alice", "bob, \"jr\"", nil], pool: pool),
+        Arrow::Int64Array.from_nullable([100_i64, 5_i64, nil], pool: pool),
+        Arrow::BooleanArray.from_values([true, false, true], pool: pool),
+      ] of Arrow::ColumnArray)
 
       begin
         # Table (box-drawing, right-aligned numbers, left-aligned strings, NULL)
@@ -58,7 +58,7 @@ describe "Querious::CLI::TableFormatter" do
         j2["score"].raw.should be_nil
 
         # SelectionVector respect
-        sel = Querious::Columnar::SelectionVector.from_indices([0_u32, 2_u32], pool: pool)
+        sel = Arrow::SelectionVector.from_indices([0_u32, 2_u32], pool: pool)
         filtered = batch.with_selection(sel, pool)
         begin
           sel_csv = Querious::CLI::TableFormatter.format(schema, [filtered], Querious::CLI::OutputFormat::Csv)
@@ -79,24 +79,24 @@ describe "Querious::CLI::TableFormatter" do
 
   it "renders live EMIT CHANGES MaterializedView snapshots" do
     with_checked_pool do |pool|
-      schema = Querious::Columnar::Schema.new([
-        Querious::Columnar::Field.new("region", Querious::Columnar::DataType.utf8_view, nullable: false),
-        Querious::Columnar::Field.new("total", Querious::Columnar::DataType.int64, nullable: false),
+      schema = Arrow::Schema.new([
+        Arrow::Field.new("region", Arrow::DataType.utf8_view, nullable: false),
+        Arrow::Field.new("total", Arrow::DataType.int64, nullable: false),
       ])
       view = Querious::MaterializedView.new(schema)
 
       # Apply +I ("east", 10), then -U ("east", 10) and +U ("east", 42)
-      ops = Querious::Columnar::Int8Array.from_values([
+      ops = Arrow::Int8Array.from_values([
         Querious::ChangelogOp::Insert.value,
         Querious::ChangelogOp::UpdateBefore.value,
         Querious::ChangelogOp::UpdateAfter.value,
       ], pool: pool)
-      batch = Querious::Columnar::RecordBatch.new(
+      batch = Arrow::RecordBatch.new(
         schema,
         [
-          Querious::Columnar::Utf8ViewArray.from_values(["east", "east", "east"], pool: pool),
-          Querious::Columnar::Int64Array.from_values([10_i64, 10_i64, 42_i64], pool: pool),
-        ] of Querious::Columnar::ColumnArray,
+          Arrow::Utf8ViewArray.from_values(["east", "east", "east"], pool: pool),
+          Arrow::Int64Array.from_values([10_i64, 10_i64, 42_i64], pool: pool),
+        ] of Arrow::ColumnArray,
         ops: ops,
       )
       begin
@@ -146,16 +146,16 @@ describe "Querious::CLI::App & SqlReplyReader" do
       begin
         # Seed temporary Parquet, CSV, QIPC, and NDJSON/JSONL files using a checked-pool session
         seed_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
-        orders_schema = Querious::Columnar::Schema.new([
-          Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-          Querious::Columnar::Field.new("city", Querious::Columnar::DataType.utf8_view, nullable: false),
-          Querious::Columnar::Field.new("price", Querious::Columnar::DataType.float64, nullable: false),
+        orders_schema = Arrow::Schema.new([
+          Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+          Arrow::Field.new("city", Arrow::DataType.utf8_view, nullable: false),
+          Arrow::Field.new("price", Arrow::DataType.float64, nullable: false),
         ])
-        seed_batch = Querious::Columnar::RecordBatch.new(orders_schema, [
-          Querious::Columnar::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool),
-          Querious::Columnar::Utf8ViewArray.from_values(["nyc", "sf", "nyc"], pool: pool),
-          Querious::Columnar::Float64Array.from_values([12.5, 30.0, 17.5], pool: pool),
-        ] of Querious::Columnar::ColumnArray)
+        seed_batch = Arrow::RecordBatch.new(orders_schema, [
+          Arrow::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool),
+          Arrow::Utf8ViewArray.from_values(["nyc", "sf", "nyc"], pool: pool),
+          Arrow::Float64Array.from_values([12.5, 30.0, 17.5], pool: pool),
+        ] of Arrow::ColumnArray)
         seed_tbl = seed_session.register_batches("seed", orders_schema, [seed_batch])
         begin
           seed_session.write_parquet(seed_session.table("seed"), parquet_path)

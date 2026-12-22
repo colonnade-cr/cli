@@ -1,3 +1,4 @@
+require "sync"
 require "querious-engine"
 require "object-store"
 require "object-store-s3"
@@ -8,12 +9,12 @@ module Querious
   class Session
     # Lists all registered catalog names in deterministic sorted order.
     def registered_catalog_names : Array(String)
-      @mutex.synchronize { @catalogs.keys.sort! }
+      @mutex.read { @catalogs.keys.sort! }
     end
 
     # Lists all registered scalar UDF names in deterministic sorted order.
     def registered_udf_names : Array(String)
-      @mutex.synchronize { @udfs.keys.sort! }
+      @mutex.read { @udfs.keys.sort! }
     end
   end
 
@@ -80,7 +81,7 @@ module Querious
     class S3UriRouterStore
       include IOStore::ObjectStore
 
-      @mutex = Mutex.new
+      @mutex = Sync::RWLock.new
       @stores = {} of String => ::ObjectStore::S3ObjectStore
 
       def get(path : String) : Bytes
@@ -136,22 +137,25 @@ module Querious
         raise ArgumentError.new("Invalid S3 URI (missing bucket): s3://#{path}") if bucket.empty?
         key = parts[1]? || ""
 
-        store = @mutex.synchronize do
-          @stores[bucket] ||= begin
-            region = ENV["AWS_REGION"]? || ENV["AWS_DEFAULT_REGION"]? || "us-east-1"
-            endpoint = ENV["AWS_ENDPOINT_URL"]?
-            access_key = ENV["AWS_ACCESS_KEY_ID"]?
-            secret_key = ENV["AWS_SECRET_ACCESS_KEY"]?
-            session_token = ENV["AWS_SESSION_TOKEN"]?
-            ::ObjectStore::S3ObjectStore.new(
-              bucket: bucket,
-              region: region,
-              access_key: access_key,
-              secret_key: secret_key,
-              session_token: session_token,
-              endpoint: endpoint,
-              path_style: !endpoint.nil?,
-            )
+        store = @mutex.read { @stores[bucket]? }
+        unless store
+          store = @mutex.write do
+            @stores[bucket] ||= begin
+              region = ENV["AWS_REGION"]? || ENV["AWS_DEFAULT_REGION"]? || "us-east-1"
+              endpoint = ENV["AWS_ENDPOINT_URL"]?
+              access_key = ENV["AWS_ACCESS_KEY_ID"]?
+              secret_key = ENV["AWS_SECRET_ACCESS_KEY"]?
+              session_token = ENV["AWS_SESSION_TOKEN"]?
+              ::ObjectStore::S3ObjectStore.new(
+                bucket: bucket,
+                region: region,
+                access_key: access_key,
+                secret_key: secret_key,
+                session_token: session_token,
+                endpoint: endpoint,
+                path_style: !endpoint.nil?,
+              )
+            end
           end
         end
         {store, key}
@@ -163,7 +167,7 @@ module Querious
     class GCSUriRouterStore
       include IOStore::ObjectStore
 
-      @mutex = Mutex.new
+      @mutex = Sync::RWLock.new
       @stores = {} of String => ::ObjectStore::GCSObjectStore
 
       def get(path : String) : Bytes
@@ -218,8 +222,11 @@ module Querious
         bucket = parts[0]
         raise ArgumentError.new("Invalid GCS URI (missing bucket): gs://#{path}") if bucket.empty?
         key = parts[1]? || ""
-        store = @mutex.synchronize do
-          @stores[bucket] ||= ::ObjectStore::GCSObjectStore.new(bucket: bucket)
+        store = @mutex.read { @stores[bucket]? }
+        unless store
+          store = @mutex.write do
+            @stores[bucket] ||= ::ObjectStore::GCSObjectStore.new(bucket: bucket)
+          end
         end
         {store, key}
       end
@@ -229,7 +236,7 @@ module Querious
     class AzureUriRouterStore
       include IOStore::ObjectStore
 
-      @mutex = Mutex.new
+      @mutex = Sync::RWLock.new
       @stores = {} of String => ::ObjectStore::AzureObjectStore
 
       def get(path : String) : Bytes
@@ -283,10 +290,13 @@ module Querious
         parts = clean.split('/', 2)
         authority = parts[0]
         key = parts[1]? || ""
-        store = @mutex.synchronize do
-          @stores[authority] ||= begin
-            uri = authority.includes?('@') ? "abfs://#{authority}" : "az://#{authority}"
-            ::ObjectStore::AzureObjectStore.from_uri(uri)
+        store = @mutex.read { @stores[authority]? }
+        unless store
+          store = @mutex.write do
+            @stores[authority] ||= begin
+              uri = authority.includes?('@') ? "abfs://#{authority}" : "az://#{authority}"
+              ::ObjectStore::AzureObjectStore.from_uri(uri)
+            end
           end
         end
         {store, key}

@@ -98,15 +98,15 @@ json_mode = ARGV.includes?("--json")
 results = [] of BenchResult
 sink = 0_i64
 
-pool = Querious::Columnar::MemoryPool.new
+pool = Arrow::MemoryPool.new
 session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
 
-schema = Querious::Columnar::Schema.new([
-  Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-  Querious::Columnar::Field.new("service", Querious::Columnar::DataType.utf8_view, nullable: false),
-  Querious::Columnar::Field.new("region", Querious::Columnar::DataType.utf8_view, nullable: false),
-  Querious::Columnar::Field.new("latency_ms", Querious::Columnar::DataType.float64, nullable: false),
-  Querious::Columnar::Field.new("ok", Querious::Columnar::DataType.boolean, nullable: false),
+schema = Arrow::Schema.new([
+  Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+  Arrow::Field.new("service", Arrow::DataType.utf8_view, nullable: false),
+  Arrow::Field.new("region", Arrow::DataType.utf8_view, nullable: false),
+  Arrow::Field.new("latency_ms", Arrow::DataType.float64, nullable: false),
+  Arrow::Field.new("ok", Arrow::DataType.boolean, nullable: false),
 ])
 
 services = ["api-gateway", "checkout-svc", "payment-svc", "auth-svc", "search-svc"]
@@ -119,12 +119,12 @@ regs = Array(String).new(n) { |i| regions[i % regions.size] }
 lats = Array(Float64).new(n) { |i| ((i % 500) + 1).to_f64 * 0.42 }
 oks = Array(Bool).new(n) { |i| (i % 20) != 0 }
 
-batch = Querious::Columnar::RecordBatch.new(schema, [
-  Querious::Columnar::Int64Array.from_values(ids, pool: pool).as(Querious::Columnar::ColumnArray),
-  Querious::Columnar::Utf8ViewArray.from_values(svcs, pool: pool).as(Querious::Columnar::ColumnArray),
-  Querious::Columnar::Utf8ViewArray.from_values(regs, pool: pool).as(Querious::Columnar::ColumnArray),
-  Querious::Columnar::Float64Array.from_values(lats, pool: pool).as(Querious::Columnar::ColumnArray),
-  Querious::Columnar::BooleanArray.from_values(oks, pool: pool).as(Querious::Columnar::ColumnArray),
+batch = Arrow::RecordBatch.new(schema, [
+  Arrow::Int64Array.from_values(ids, pool: pool).as(Arrow::ColumnArray),
+  Arrow::Utf8ViewArray.from_values(svcs, pool: pool).as(Arrow::ColumnArray),
+  Arrow::Utf8ViewArray.from_values(regs, pool: pool).as(Arrow::ColumnArray),
+  Arrow::Float64Array.from_values(lats, pool: pool).as(Arrow::ColumnArray),
+  Arrow::BooleanArray.from_values(oks, pool: pool).as(Arrow::ColumnArray),
 ])
 
 tbl = session.register_batches("requests", schema, [batch])
