@@ -27,6 +27,14 @@ module Querious
       JsonPretty
       Expanded
 
+      # Parses a CLI format name or alias (e.g. `"table"`, `"md"`, `"ndjson"`,
+      # `"vertical"`) into an `OutputFormat`, or returns `nil` if unrecognized.
+      #
+      # ```
+      # Querious::CLI::OutputFormat.parse?("md")      # => Querious::CLI::OutputFormat::Markdown
+      # Querious::CLI::OutputFormat.parse?("ndjson")  # => Querious::CLI::OutputFormat::Json
+      # Querious::CLI::OutputFormat.parse?("unknown") # => nil
+      # ```
       def self.parse?(name : String) : OutputFormat?
         case name.strip.downcase
         when "table", "box"              then Table
@@ -70,12 +78,18 @@ module Querious
     module TableFormatter
       extend self
 
+      # Default display string rendered for SQL `NULL` values in tabular formats.
       NULL_DISPLAY = "NULL"
 
-      ANSI_RESET  = "\e[0m"
-      ANSI_BOLD   = "\e[1m"
-      ANSI_DIM    = "\e[2m"
-      ANSI_CYAN   = "\e[36m"
+      # ANSI escape sequence resetting terminal styling.
+      ANSI_RESET = "\e[0m"
+      # ANSI escape sequence enabling bold text.
+      ANSI_BOLD = "\e[1m"
+      # ANSI escape sequence enabling dim text (used for `NULL` and borders).
+      ANSI_DIM = "\e[2m"
+      # ANSI escape sequence enabling cyan foreground text (used for headers).
+      ANSI_CYAN = "\e[36m"
+      # ANSI escape sequence enabling yellow foreground text.
       ANSI_YELLOW = "\e[33m"
 
       # Formats `batches` according to `format` and returns the rendered string.

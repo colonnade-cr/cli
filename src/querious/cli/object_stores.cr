@@ -25,9 +25,12 @@ module Querious
     class UriSchemeHttpStore
       include IOStore::ObjectStore
 
+      # URI scheme prefix re-attached to relative paths (`"http"` or `"https"`).
       getter scheme : String
+      # Underlying `IOStore::HttpObjectStore` performing the HTTP requests.
       getter inner : IOStore::HttpObjectStore
 
+      # Creates an HTTP/HTTPS object-store adapter for `scheme` wrapping `inner`.
       def initialize(@scheme : String, @inner : IOStore::HttpObjectStore = IOStore::HttpObjectStore.new(""))
       end
 
@@ -43,6 +46,7 @@ module Querious
         @inner.head_size(full_url(path))
       end
 
+      # Returns object metadata (size, ETag, last-modified) for `path` via an HTTP `HEAD` request.
       def head_meta(path : String) : IOStore::ObjectMeta
         @inner.head_meta(full_url(path))
       end
@@ -99,6 +103,7 @@ module Querious
         store.head_size(key)
       end
 
+      # Returns object metadata for the S3 object identified by `bucket/key`.
       def head_meta(path : String) : IOStore::ObjectMeta
         store, key = resolve_bucket(path)
         store.head_meta(key)
@@ -185,6 +190,7 @@ module Querious
         store.head_size(key)
       end
 
+      # Returns object metadata for the S3 object identified by `bucket/key`.
       def head_meta(path : String) : IOStore::ObjectMeta
         store, key = resolve_bucket(path)
         store.head_meta(key)
@@ -254,6 +260,7 @@ module Querious
         store.head_size(key)
       end
 
+      # Returns object metadata for the Azure Blob object identified by `container/key`.
       def head_meta(path : String) : IOStore::ObjectMeta
         store, key = resolve_container(path)
         store.head_meta(key)

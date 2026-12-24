@@ -20,6 +20,7 @@ module Querious
     #   (while executing `\` meta-commands, `exit`, and `quit` immediately).
     # - Provides tab-completion for SQL keywords, meta-commands, registered tables, and functions.
     class SqlReplyReader < Reply::Reader
+      # Built-in SQL keywords and REPL meta-commands offered by tab completion.
       SQL_KEYWORDS = [
         "SELECT", "FROM", "WHERE", "GROUP BY", "HAVING", "ORDER BY", "LIMIT",
         "OFFSET", "JOIN", "INNER JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN",
@@ -34,6 +35,7 @@ module Querious
 
       @session : Session?
 
+      # Creates a multiline SQL reader optionally bound to `session` for table and UDF tab completion.
       def initialize(@session : Session? = nil)
         super()
       end
@@ -542,15 +544,19 @@ module Querious
     # puts out.to_s
     # ```
     class App
+      # Maximum number of commands retained in interactive REPL history.
       MAX_HISTORY_LINES = 2000
 
+      # File extensions auto-detected when querying or loading direct file paths.
       SUPPORTED_FILE_EXTS = {
         ".parquet", ".pq", ".csv", ".tsv", ".qipc", ".ipc", ".arrow",
         ".ndjson", ".jsonl", ".json", ".vortex", ".vx", ".delta",
       }
 
+      # Supported transparent compression suffixes stripped when detecting file formats.
       COMPRESSION_EXTS = {".gz", ".gzip", ".zst", ".zstd"}
 
+      # Built-in SQL aggregate, scalar, and window function metadata shown by `\df`.
       BUILTIN_SQL_FUNCS = [
         {"COUNT", "aggregate"},
         {"SUM", "aggregate"},
@@ -579,15 +585,25 @@ module Querious
         {"LAST_VALUE", "window"},
       ]
 
+      # Active `Querious::Session` backing SQL execution and catalog registration.
       getter session : Session
+      # Current tabular output format rendered by `TableFormatter`.
       property format : OutputFormat
+      # Whether per-statement execution elapsed time is printed after results.
       property? timing : Bool
+      # Output `IO` destination for formatted query results and REPL messages.
       property io : IO
+      # Maximum number of rows rendered per query (`0` means unlimited).
       property max_rows : Int64
+      # Whether banner, prompt, and informational output are suppressed.
       property? quiet : Bool
+      # Whether ANSI color styling is enabled for tabular output.
       property? color : Bool
+      # Optional default directory searched for relative data files.
       property data_path : String?
+      # Filesystem path used to persist interactive command history.
       property history_file : String
+      # In-memory list of recorded interactive commands.
       getter history : Array(String)
 
       @previous_format : OutputFormat = OutputFormat::Table
@@ -595,6 +611,15 @@ module Querious
       @output_file_path : String? = nil
       @direct_file_counter : Int32 = 0
 
+      # Creates a new CLI/REPL application configured with `session`, output `format`,
+      # `io`, display flags, and history settings.
+      #
+      # ```
+      # out = IO::Memory.new
+      # app = Querious::CLI::App.new(format: Querious::CLI::OutputFormat::Csv, io: out, quiet: true)
+      # app.execute_input("SELECT 1 AS a, 'ok' AS status;")
+      # app.close
+      # ```
       def initialize(
         @session : Session = Session.new,
         @format : OutputFormat = OutputFormat::Table,
