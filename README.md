@@ -5,8 +5,8 @@ Interactive multiline SQL REPL, columnar result formatter, live `MaterializedVie
 ## Features
 
 - **Interactive multiline SQL REPL (`Querious::CLI::App`):** Powered by `I3oris/reply` with syntax-aware multiline input, command history, `\dt` / `\d` / `\load` / `\timing` meta-commands, and non-interactive script/flag execution (`run_argv`).
-- **Rich output formatting (`Querious::CLI::TableFormatter`):** Renders `RecordBatch`es and live `MaterializedView` snapshots as Unicode tables, Markdown, CSV, or JSON with optional ANSI color and row truncation.
-- **Batteries-included data loading:** Pre-wired with `arrow-parquet`, `arrow-vortex`, `arrow-delta`, `querious-connectors` (CSV/NDJSON/Listing), `object-store-s3` (automatic object store URI setup via `object_stores.cr`), `querious-functions`, and `querious-metrics` (`EXPLAIN ANALYZE` & `system.*`).
+- **Rich output formatting (`Querious::CLI::TableFormatter`):** Renders `Arrow::RecordBatch`es and live `MaterializedView` snapshots as Unicode tables, Markdown, CSV, TSV, JSON/NDJSON, or expanded vertical output with optional ANSI color and row truncation.
+- **Batteries-included cloud & format wiring:** Pre-wired with `arrow-parquet`, `arrow-vortex`, `arrow-delta`, `querious-connectors` (CSV/NDJSON/Listing), cloud object store URI routers for `s3://` (`object-store-s3`), `gs://` (`object-store-gcs`), `az://` / `abfs://` / `abfss://` (`object-store-azure`), and `http[s]://` (`object_stores.cr`), `querious-functions`, and `querious-metrics` (`EXPLAIN ANALYZE` & `system.*`).
 - **Standalone executable target:** Builds the `querious` CLI binary directly via `targets.querious` (`src/querious_cli.cr`).
 
 ## Installation
@@ -21,9 +21,9 @@ dependencies:
 ```
 
 **Native prerequisites:**
-- `libzstd-dev` and `pkg-config` (via `querious-parquet`, `querious-vortex`, and `querious-connectors`)
-- `libssl-dev` (via `querious-s3` and `querious-metrics`)
-- Rust toolchain (`cargo` / `rustc`) for building `querious-vortex`'s static `pco_shim` (`postinstall` runs `make -C native`)
+- `libzstd-dev` and `pkg-config` (via `arrow-parquet`, `arrow-vortex`, and `querious-connectors`)
+- `libssl-dev` (via `object-store-s3`, `object-store-gcs`, `object-store-azure`, and `querious-metrics`)
+- Rust toolchain (`cargo` / `rustc`) for building `arrow-vortex`'s static `pco_shim` (`postinstall` runs `make -C native`)
 
 Build the standalone CLI binary from this shard:
 
@@ -53,3 +53,7 @@ crystal spec
 crystal spec -Dexecution_context
 crystal run --release -Dexecution_context bench/benchmark.cr
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

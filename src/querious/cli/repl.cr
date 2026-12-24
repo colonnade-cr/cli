@@ -531,6 +531,16 @@ module Querious
     # Accepts explicit `IO` handles (default `STDOUT` / `STDIN`) so every
     # meta-command, piped batch script, query execution, and CLI flag can be
     # tested deterministically without a TTY.
+    #
+    # ```
+    # require "querious-cli"
+    #
+    # out = IO::Memory.new
+    # app = Querious::CLI::App.new(io: out)
+    # app.execute_input("SELECT 1 + 2 AS answer;")
+    # app.close
+    # puts out.to_s
+    # ```
     class App
       MAX_HISTORY_LINES = 2000
 

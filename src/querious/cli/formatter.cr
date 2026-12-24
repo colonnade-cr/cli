@@ -2,6 +2,19 @@ require "json"
 require "querious-engine"
 
 module Querious
+  # Interactive multiline SQL REPL (`App`), columnar result renderer
+  # (`TableFormatter`), and cloud object-store URI routers for Querious.
+  #
+  # ```
+  # require "querious-cli"
+  #
+  # session = Querious::Session.new
+  # session.register_builtin_functions
+  # plan = session.sql("SELECT 'querious' AS engine, 42 AS answer")
+  # batches = session.collect(plan)
+  # puts Querious::CLI::TableFormatter.format(plan.schema, batches)
+  # batches.each(&.release)
+  # ```
   module CLI
     # Supported tabular rendering formats for CLI and REPL output.
     enum OutputFormat
@@ -42,9 +55,18 @@ module Querious
       end
     end
 
-    # Pure-Crystal columnar result formatter for `Schema` + `Array(RecordBatch)`
+    # Pure-Crystal columnar result formatter for `Arrow::Schema` + `Array(Arrow::RecordBatch)`
     # and live `MaterializedView` snapshots, supporting all Arrow primitive,
     # temporal, decimal, binary, interval, null, and nested types.
+    #
+    # ```
+    # output = Querious::CLI::TableFormatter.format(
+    #   plan.schema,
+    #   batches,
+    #   format: Querious::CLI::OutputFormat::Markdown,
+    # )
+    # puts output
+    # ```
     module TableFormatter
       extend self
 
