@@ -295,3 +295,42 @@ describe "Querious::CLI::App & SqlReplyReader" do
     end
   end
 end
+
+describe "Querious::CLI::App.parallel_session" do
+  it "defaults to one partition per core and lets \\set threads lower it" do
+    io = IO::Memory.new
+    session = Querious::CLI::App.parallel_session
+    app = Querious::CLI::App.new(session, io: io, quiet: true)
+    session.config.target_partitions.should eq(System.cpu_count)
+
+    app.execute_input("\\set threads 1")
+    # Planning uses the larger of these two.
+    session.runtime_env.target_partitions.should eq(1)
+    session.config.target_partitions.should eq(1)
+    app.close
+  end
+
+  it "uses every core and returns the same rows as a single-partition session" do
+    dir = File.tempname("querious_cli_parallel")
+    Dir.mkdir_p(dir)
+    begin
+      path = File.join(dir, "t.csv")
+      File.write(path, String.build { |io| io << "id,grp\n"; 20_000.times { |i| io << i << ',' << i % 7 << '\n' } })
+      sql = "SELECT a.grp, COUNT(*) AS n, SUM(b.id) AS s FROM t a JOIN t b ON a.id = b.id GROUP BY a.grp ORDER BY grp;"
+
+      outputs = [Querious::Session.new, Querious::CLI::App.parallel_session].map do |session|
+        io = IO::Memory.new
+        app = Querious::CLI::App.new(session, format: Querious::CLI::OutputFormat::Csv, io: io, quiet: true)
+        app.execute_input("\\load #{path} as t")
+        app.execute_input(sql)
+        app.close
+        io.to_s
+      end
+
+      outputs[1].should eq(outputs[0])
+      outputs[0].lines.should contain("0,2858,#{(0...20_000).select(&.divisible_by?(7)).sum}")
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+end

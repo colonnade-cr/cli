@@ -24,10 +24,10 @@ dependencies:
     branch: main
   arrow-parquet:
     github: arrow-cr/arrow-parquet
-    branch: main
+    version: ~> 1.0.0
   arrow-delta:
     github: arrow-cr/arrow-delta
-    branch: main
+    version: ~> 1.0.0
   querious-functions:
     github: querious-cr/functions
     branch: main
@@ -36,16 +36,16 @@ dependencies:
     branch: main
   arrow-vortex:
     github: arrow-cr/arrow-vortex
-    branch: main
+    version: ~> 1.0.0
   object-store-s3:
     github: object-store-cr/object-store-s3
-    branch: main
+    version: ~> 1.0.0
   object-store-gcs:
     github: object-store-cr/object-store-gcs
-    branch: main
+    version: ~> 1.0.0
   object-store-azure:
     github: object-store-cr/object-store-azure
-    branch: main
+    version: ~> 1.0.0
   reply:
     github: I3oris/reply
     version: ~> 0.4.0
