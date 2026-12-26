@@ -611,6 +611,25 @@ module Querious
       @output_file_path : String? = nil
       @direct_file_counter : Int32 = 0
 
+      # Creates the session used by the `querious` binary, which runs each query
+      # across every available CPU core.
+      #
+      # The partition count lives in `Session#config`, not in the `RuntimeEnv`:
+      # planning uses the larger of the two, so a count set on the environment
+      # would override a lower `--threads` or `\set threads`.
+      #
+      # ```
+      # session = Querious::CLI::App.parallel_session
+      # session.config.target_partitions # => System.cpu_count
+      # ```
+      def self.parallel_session : Session
+        parallel = RuntimeEnv.default_parallel
+        Session.new(
+          RuntimeEnv.new(execution_context: parallel.execution_context),
+          config: SessionConfig.new(target_partitions: parallel.target_partitions),
+        )
+      end
+
       # Creates a new CLI/REPL application configured with `session`, output `format`,
       # `io`, display flags, and history settings.
       #

@@ -32,6 +32,8 @@ shards build --release -Dexecution_context
 ./bin/querious
 ```
 
+Queries run on every CPU core by default. Use `--threads N` or `\set threads N` to limit that. As in most parallel engines, rows come back in no particular order without an `ORDER BY`.
+
 ## Quick Example
 
 ```crystal
