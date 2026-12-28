@@ -1,18 +1,18 @@
 require "json"
-require "querious-engine"
+require "colonnade-engine"
 
-module Querious
+module Colonnade
   # Interactive multiline SQL REPL (`App`), columnar result renderer
-  # (`TableFormatter`), and cloud object-store URI routers for Querious.
+  # (`TableFormatter`), and cloud object-store URI routers for Colonnade.
   #
   # ```
-  # require "querious-cli"
+  # require "colonnade-cli"
   #
-  # session = Querious::Session.new
+  # session = Colonnade::Session.new
   # session.register_builtin_functions
-  # plan = session.sql("SELECT 'querious' AS engine, 42 AS answer")
+  # plan = session.sql("SELECT 'colonnade' AS engine, 42 AS answer")
   # batches = session.collect(plan)
-  # puts Querious::CLI::TableFormatter.format(plan.schema, batches)
+  # puts Colonnade::CLI::TableFormatter.format(plan.schema, batches)
   # batches.each(&.release)
   # ```
   module CLI
@@ -31,9 +31,9 @@ module Querious
       # `"vertical"`) into an `OutputFormat`, or returns `nil` if unrecognized.
       #
       # ```
-      # Querious::CLI::OutputFormat.parse?("md")      # => Querious::CLI::OutputFormat::Markdown
-      # Querious::CLI::OutputFormat.parse?("ndjson")  # => Querious::CLI::OutputFormat::Json
-      # Querious::CLI::OutputFormat.parse?("unknown") # => nil
+      # Colonnade::CLI::OutputFormat.parse?("md")      # => Colonnade::CLI::OutputFormat::Markdown
+      # Colonnade::CLI::OutputFormat.parse?("ndjson")  # => Colonnade::CLI::OutputFormat::Json
+      # Colonnade::CLI::OutputFormat.parse?("unknown") # => nil
       # ```
       def self.parse?(name : String) : OutputFormat?
         case name.strip.downcase
@@ -68,10 +68,10 @@ module Querious
     # temporal, decimal, binary, interval, null, and nested types.
     #
     # ```
-    # output = Querious::CLI::TableFormatter.format(
+    # output = Colonnade::CLI::TableFormatter.format(
     #   plan.schema,
     #   batches,
-    #   format: Querious::CLI::OutputFormat::Markdown,
+    #   format: Colonnade::CLI::OutputFormat::Markdown,
     # )
     # puts output
     # ```

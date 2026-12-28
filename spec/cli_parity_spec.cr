@@ -3,7 +3,7 @@ require "compress/gzip"
 require "file_utils"
 require "json"
 
-describe "Querious::CLI::SqlLexer" do
+describe "Colonnade::CLI::SqlLexer" do
   it "splits SQL statements safely across comments, quotes, and dollar-quoting" do
     sql = <<-SQL
       -- leading comment with ; semicolon
@@ -12,7 +12,7 @@ describe "Querious::CLI::SqlLexer" do
       -- trailing comment only;
     SQL
 
-    stmts = Querious::CLI::SqlLexer.split_sql_statements(sql)
+    stmts = Colonnade::CLI::SqlLexer.split_sql_statements(sql)
     stmts.size.should eq(2)
     stmts[0].should contain("'hello;world'")
     stmts[0].should contain("'it''s;ok'")
@@ -23,7 +23,7 @@ describe "Querious::CLI::SqlLexer" do
 
   it "parses interleaved meta-commands and SQL in exact source order (both inline and multiline)" do
     inline = "SELECT 1; \\format csv; SELECT 2;"
-    items = Querious::CLI::SqlLexer.parse_script_items(inline)
+    items = Colonnade::CLI::SqlLexer.parse_script_items(inline)
     items.should eq([
       {:sql, "SELECT 1"},
       {:meta, "\\format csv"},
@@ -39,7 +39,7 @@ describe "Querious::CLI::SqlLexer" do
       \\! echo hello; echo world
       \\q
     SCRIPT
-    m_items = Querious::CLI::SqlLexer.parse_script_items(multiline)
+    m_items = Colonnade::CLI::SqlLexer.parse_script_items(multiline)
     m_items.should eq([
       {:meta, "\\format table"},
       {:sql, "SELECT 'a;b'"},
@@ -51,7 +51,7 @@ describe "Querious::CLI::SqlLexer" do
   end
 end
 
-describe "Querious::CLI::TableFormatter complex types & new formats" do
+describe "Colonnade::CLI::TableFormatter complex types & new formats" do
   it "formats List, Struct, Map, Dictionary, Decimal128, BinaryView, Interval, and Null arrays across all formats" do
     with_checked_pool do |pool|
       list_arr = Arrow::ListArray.from_int64_lists([[1_i64, 2_i64], nil], pool: pool)
@@ -106,7 +106,7 @@ describe "Querious::CLI::TableFormatter complex types & new formats" do
 
       begin
         # Table
-        tbl = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Table)
+        tbl = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Table)
         tbl.should contain("[1, 2]")
         tbl.should contain("{k: x, v: 10}")
         tbl.should contain("{a: 1, b: 2}")
@@ -117,30 +117,30 @@ describe "Querious::CLI::TableFormatter complex types & new formats" do
         tbl.should contain("NULL")
 
         # Color Table
-        ctbl = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Table, color: true)
+        ctbl = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Table, color: true)
         ctbl.should contain("\e[")
         ctbl.should contain("123.45")
 
         # Markdown
-        md = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Markdown)
+        md = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Markdown)
         md.should contain("[1, 2]")
         md.should contain("123.45")
         md.should contain("0xdeadbeef")
 
         # CSV
-        csv = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Csv)
+        csv = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Csv)
         csv.lines[0].should eq("nums,pair,meta,dict,price,raw,span,empty")
         csv.lines[1].should contain("\"[1, 2]\"")
         csv.lines[1].should contain("123.45")
         csv.lines[1].should contain("0xdeadbeef")
 
         # TSV
-        tsv = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Tsv)
+        tsv = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Tsv)
         tsv.lines[0].should eq("nums\tpair\tmeta\tdict\tprice\traw\tspan\tempty")
         tsv.lines[1].split('\t').should eq(["[1, 2]", "{k: x, v: 10}", "{a: 1, b: 2}", "east", "123.45", "0xdeadbeef", "1m 2d 300ns", ""])
 
         # NDJSON
-        ndjson = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Json)
+        ndjson = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Json)
         row0 = JSON.parse(ndjson.lines[0])
         row0["nums"].as_a.map(&.as_i64).should eq([1_i64, 2_i64])
         row0["pair"]["k"].as_s.should eq("x")
@@ -154,15 +154,15 @@ describe "Querious::CLI::TableFormatter complex types & new formats" do
         row0["empty"].raw.should be_nil
 
         # JSON Array & JSON Pretty
-        jarr = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::JsonArray)
+        jarr = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::JsonArray)
         JSON.parse(jarr).as_a.size.should eq(2)
 
-        jpretty = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::JsonPretty)
+        jpretty = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::JsonPretty)
         jpretty.lines.size.should be > 5
         JSON.parse(jpretty).as_a.size.should eq(2)
 
         # Expanded (\x)
-        exp = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Expanded)
+        exp = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Expanded)
         exp.should contain("RECORD 1")
         exp.should contain("RECORD 2")
         exp.should contain("price │ 123.45")
@@ -174,10 +174,10 @@ describe "Querious::CLI::TableFormatter complex types & new formats" do
   end
 end
 
-describe "Querious::CLI::App datafusion-cli parity" do
+describe "Colonnade::CLI::App datafusion-cli parity" do
   it "executes interleaved -f scripts, piped STDIN, positional files, --rc, and --maxrows streaming truncation" do
     with_checked_pool do |pool|
-      tmp_dir = File.tempname("querious_cli_parity")
+      tmp_dir = File.tempname("colonnade_cli_parity")
       Dir.mkdir_p(tmp_dir)
       interleaved_sql = File.join(tmp_dir, "interleaved.sql")
       rc_file = File.join(tmp_dir, "init.rc")
@@ -189,9 +189,9 @@ describe "Querious::CLI::App datafusion-cli parity" do
         # 1. Interleaved inline `-f` script: query 1 as Table, query 2 as CSV!
         File.write(interleaved_sql, "SELECT 1 AS a; \\format csv; SELECT 2 AS b;\n")
 
-        session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
         out_io = IO::Memory.new
-        app = Querious::CLI::App.new(session, io: out_io, history_file: hist_file)
+        app = Colonnade::CLI::App.new(session, io: out_io, history_file: hist_file)
 
         code = app.run_argv(["--quiet", "-f", interleaved_sql], out_io)
         code.should eq(0)
@@ -254,14 +254,14 @@ describe "Querious::CLI::App datafusion-cli parity" do
           app.max_rows.should eq(0_i64)
 
           app.execute_input("\\x", out_io).should be_true
-          app.format.should eq(Querious::CLI::OutputFormat::Expanded)
+          app.format.should eq(Colonnade::CLI::OutputFormat::Expanded)
           app.execute_input("SELECT id FROM nums WHERE id = 1;", out_io).should be_true
           out_io.to_s.should contain("RECORD 1")
           out_io.to_s.should contain("id │ 1")
           out_io.clear
 
           app.execute_input("\\x off", out_io).should be_true
-          app.format.should eq(Querious::CLI::OutputFormat::Table)
+          app.format.should eq(Colonnade::CLI::OutputFormat::Table)
 
           app.execute_input("\\set batch_size 1024", out_io).should be_true
           session.config.batch_size.should eq(1024)
@@ -274,7 +274,7 @@ describe "Querious::CLI::App datafusion-cli parity" do
           out_io.clear
 
           app.execute_input("\\l", out_io).should be_true
-          out_io.to_s.should contain("querious")
+          out_io.to_s.should contain("colonnade")
           out_io.to_s.should contain("public")
           out_io.clear
 
@@ -291,8 +291,8 @@ describe "Querious::CLI::App datafusion-cli parity" do
           out_io.clear
 
           # \! shell escape
-          app.execute_input("\\! echo querious_shell_ok", out_io).should be_true
-          out_io.to_s.should contain("querious_shell_ok")
+          app.execute_input("\\! echo colonnade_shell_ok", out_io).should be_true
+          out_io.to_s.should contain("colonnade_shell_ok")
           out_io.clear
 
           # Persistent history load/save + cap + \s
@@ -300,7 +300,7 @@ describe "Querious::CLI::App datafusion-cli parity" do
           app.record_history("SELECT\n  2;")
           app.save_history
 
-          app2 = Querious::CLI::App.new(Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool)), io: out_io, history_file: hist_file)
+          app2 = Colonnade::CLI::App.new(Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool)), io: out_io, history_file: hist_file)
           app2.load_history
           app2.history.should eq(["SELECT 1;", "SELECT\n  2;"])
           app2.execute_input("\\s", out_io).should be_true
@@ -318,7 +318,7 @@ describe "Querious::CLI::App datafusion-cli parity" do
 
   it "supports direct file querying ('file.parquet', .vortex, .tsv, .csv.gz), --data-path, and S3/HTTP object store registration" do
     with_checked_pool do |pool|
-      tmp_dir = File.tempname("querious_cli_direct")
+      tmp_dir = File.tempname("colonnade_cli_direct")
       Dir.mkdir_p(tmp_dir)
       parquet_path = File.join(tmp_dir, "orders.parquet")
       vortex_path = File.join(tmp_dir, "orders.vortex")
@@ -327,7 +327,7 @@ describe "Querious::CLI::App datafusion-cli parity" do
 
       begin
         # Seed Parquet and Vortex files
-        seed_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        seed_session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
         schema = Arrow::Schema.new([
           Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
           Arrow::Field.new("city", Arrow::DataType.utf8_view, nullable: false),
@@ -353,14 +353,14 @@ describe "Querious::CLI::App datafusion-cli parity" do
           end
         end
 
-        cli_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        cli_session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
         out_io = IO::Memory.new
-        app = Querious::CLI::App.new(cli_session, io: out_io)
+        app = Colonnade::CLI::App.new(cli_session, io: out_io)
 
         # Verify http://, https://, and s3:// object stores are registered
-        cli_session.object_stores.resolve("http://example.com/a.parquet")[0].should be_a(Querious::CLI::UriSchemeHttpStore)
-        cli_session.object_stores.resolve("https://example.com/a.parquet")[0].should be_a(Querious::CLI::UriSchemeHttpStore)
-        cli_session.object_stores.resolve("s3://my-bucket/a.parquet")[0].should be_a(Querious::CLI::S3UriRouterStore)
+        cli_session.object_stores.resolve("http://example.com/a.parquet")[0].should be_a(Colonnade::CLI::UriSchemeHttpStore)
+        cli_session.object_stores.resolve("https://example.com/a.parquet")[0].should be_a(Colonnade::CLI::UriSchemeHttpStore)
+        cli_session.object_stores.resolve("s3://my-bucket/a.parquet")[0].should be_a(Colonnade::CLI::S3UriRouterStore)
 
         # Direct Parquet query via full path
         code = app.run_argv([
@@ -403,10 +403,10 @@ describe "Querious::CLI::App datafusion-cli parity" do
   end
 
   it "parses human-readable --memory-limit sizes accurately" do
-    Querious::CLI::App.parse_memory_limit("512m").should eq(512_i64 * 1024 * 1024)
-    Querious::CLI::App.parse_memory_limit("2g").should eq(2_i64 * 1024 * 1024 * 1024)
-    Querious::CLI::App.parse_memory_limit("64k").should eq(64_i64 * 1024)
-    Querious::CLI::App.parse_memory_limit("1048576").should eq(1_048_576_i64)
-    expect_raises(ArgumentError) { Querious::CLI::App.parse_memory_limit("bogus") }
+    Colonnade::CLI::App.parse_memory_limit("512m").should eq(512_i64 * 1024 * 1024)
+    Colonnade::CLI::App.parse_memory_limit("2g").should eq(2_i64 * 1024 * 1024 * 1024)
+    Colonnade::CLI::App.parse_memory_limit("64k").should eq(64_i64 * 1024)
+    Colonnade::CLI::App.parse_memory_limit("1048576").should eq(1_048_576_i64)
+    expect_raises(ArgumentError) { Colonnade::CLI::App.parse_memory_limit("bogus") }
   end
 end

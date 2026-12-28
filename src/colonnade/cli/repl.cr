@@ -1,21 +1,21 @@
 require "reply"
 require "./formatter"
 require "./object_stores"
-require "querious-engine"
+require "colonnade-engine"
 require "arrow-parquet"
 require "arrow-delta"
-require "querious-functions"
-require "querious-connectors"
+require "colonnade-functions"
+require "colonnade-connectors"
 require "arrow-vortex"
 require "object-store-s3"
 require "object-store-gcs"
 require "object-store-azure"
 
-module Querious
+module Colonnade
   module CLI
     # Interactive multiline SQL & meta-command reader backed by `I3oris/reply`.
     #
-    # - Displays `querious> ` on the primary prompt and `       -> ` on continuation lines.
+    # - Displays `colonnade> ` on the primary prompt and `       -> ` on continuation lines.
     # - Continues multiline input until a SQL statement terminates with `;`
     #   (while executing `\` meta-commands, `exit`, and `quit` immediately).
     # - Provides tab-completion for SQL keywords, meta-commands, registered tables, and functions.
@@ -42,7 +42,7 @@ module Querious
 
       def prompt(io : IO, line_number : Int32, color : Bool)
         if line_number == @line_number
-          io << "querious> "
+          io << "colonnade> "
         else
           io << "       -> "
         end
@@ -528,17 +528,17 @@ module Querious
       end
     end
 
-    # Interactive & batch CLI application for Querious (`datafusion-cli` parity).
+    # Interactive & batch CLI application for Colonnade (`datafusion-cli` parity).
     #
     # Accepts explicit `IO` handles (default `STDOUT` / `STDIN`) so every
     # meta-command, piped batch script, query execution, and CLI flag can be
     # tested deterministically without a TTY.
     #
     # ```
-    # require "querious-cli"
+    # require "colonnade-cli"
     #
     # out = IO::Memory.new
-    # app = Querious::CLI::App.new(io: out)
+    # app = Colonnade::CLI::App.new(io: out)
     # app.execute_input("SELECT 1 + 2 AS answer;")
     # app.close
     # puts out.to_s
@@ -585,7 +585,7 @@ module Querious
         {"LAST_VALUE", "window"},
       ]
 
-      # Active `Querious::Session` backing SQL execution and catalog registration.
+      # Active `Colonnade::Session` backing SQL execution and catalog registration.
       getter session : Session
       # Current tabular output format rendered by `TableFormatter`.
       property format : OutputFormat
@@ -611,7 +611,7 @@ module Querious
       @output_file_path : String? = nil
       @direct_file_counter : Int32 = 0
 
-      # Creates the session used by the `querious` binary, which runs each query
+      # Creates the session used by the `colonnade` binary, which runs each query
       # across every available CPU core.
       #
       # The partition count lives in `Session#config`, not in the `RuntimeEnv`:
@@ -619,7 +619,7 @@ module Querious
       # would override a lower `--threads` or `\set threads`.
       #
       # ```
-      # session = Querious::CLI::App.parallel_session
+      # session = Colonnade::CLI::App.parallel_session
       # session.config.target_partitions # => System.cpu_count
       # ```
       def self.parallel_session : Session
@@ -635,7 +635,7 @@ module Querious
       #
       # ```
       # out = IO::Memory.new
-      # app = Querious::CLI::App.new(format: Querious::CLI::OutputFormat::Csv, io: out, quiet: true)
+      # app = Colonnade::CLI::App.new(format: Colonnade::CLI::OutputFormat::Csv, io: out, quiet: true)
       # app.execute_input("SELECT 1 AS a, 'ok' AS status;")
       # app.close
       # ```
@@ -780,7 +780,7 @@ module Querious
       # persistent history loaded from and saved to `@history_file`.
       def run_repl(io : IO = @io) : Nil
         unless @quiet
-          io << "Querious v" << Querious::VERSION << " — Interactive SQL & Streaming REPL\n"
+          io << "Colonnade v" << Colonnade::VERSION << " — Interactive SQL & Streaming REPL\n"
           io << "Type \\help for commands, or \\q to quit.\n"
         end
 
@@ -819,7 +819,7 @@ module Querious
             write_cli_help(io)
             return 0
           when "-v", "--version"
-            io << "querious " << Querious::VERSION << '\n'
+            io << "colonnade " << Colonnade::VERSION << '\n'
             return 0
           when "-t", "--timing"
             @timing = true
@@ -1655,7 +1655,7 @@ module Querious
               resolved = resolve_local_path(file_spec)
               if looks_like_file_source?(resolved)
                 @direct_file_counter += 1
-                ephem_name = "__querious_file_#{@direct_file_counter}"
+                ephem_name = "__colonnade_file_#{@direct_file_counter}"
                 register_file_table(resolved, ephem_name)
                 ephemeral << ephem_name
                 out << '"' << ephem_name << '"'
@@ -1906,7 +1906,7 @@ module Querious
       end
 
       private def default_history_path : String
-        ENV["QUERIOUS_HISTORY_FILE"]? || File.join(Path.home.to_s, ".querious_history")
+        ENV["COLONNADE_HISTORY_FILE"]? || File.join(Path.home.to_s, ".colonnade_history")
       end
 
       private def trim_history! : Nil
@@ -1944,7 +1944,7 @@ module Querious
 
       private def write_repl_help(io : IO) : Nil
         io << <<-HELP
-        Querious REPL Commands:
+        Colonnade REPL Commands:
           \\help, \\?                      Show this help message
           \\dt                            List registered tables across schemas
           \\d <table>                     Describe table columns, types, and nullability
@@ -1967,7 +1967,7 @@ module Querious
 
       private def write_cli_help(io : IO) : Nil
         io << <<-HELP
-        Usage: querious [options] [script.sql ...]
+        Usage: colonnade [options] [script.sql ...]
 
         Options:
           -c, --command <sql>            Execute SQL command and exit
