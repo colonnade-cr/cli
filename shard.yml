@@ -1,4 +1,4 @@
-name: querious-cli
+name: colonnade-cli
 version: 0.1.0
 
 authors:
@@ -6,21 +6,21 @@ authors:
 
 description: |
   Interactive multiline SQL REPL (powered by I3oris/reply), columnar table formatter,
-  live MaterializedView renderer, and querious CLI binary.
+  live MaterializedView renderer, and colonnade CLI binary.
 
 crystal: '>= 1.22.0'
 license: MIT
 
 targets:
-  querious:
-    main: src/querious_cli.cr
+  colonnade:
+    main: src/colonnade_cli.cr
 
 dependencies:
-  querious-engine:
-    github: querious-cr/engine
+  colonnade-engine:
+    github: colonnade-cr/engine
     branch: main
-  querious-metrics:
-    github: querious-cr/metrics
+  colonnade-metrics:
+    github: colonnade-cr/metrics
     branch: main
   arrow-parquet:
     github: arrow-cr/arrow-parquet
@@ -28,11 +28,11 @@ dependencies:
   arrow-delta:
     github: arrow-cr/arrow-delta
     version: ~> 1.0.0
-  querious-functions:
-    github: querious-cr/functions
+  colonnade-functions:
+    github: colonnade-cr/functions
     branch: main
-  querious-connectors:
-    github: querious-cr/connectors
+  colonnade-connectors:
+    github: colonnade-cr/connectors
     branch: main
   arrow-vortex:
     github: arrow-cr/arrow-vortex

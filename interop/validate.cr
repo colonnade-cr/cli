@@ -1,17 +1,17 @@
 require "file_utils"
 require "json"
 require "process"
-require "../src/querious-cli"
+require "../src/colonnade-cli"
 
-# Self-contained black-box CLI end-to-end validator for `querious-cli`:
-#   1. Compiles the real `querious` binary (`src/querious_cli.cr`) into a temp dir.
-#   2. Generates Parquet, CSV, JSON/NDJSON, and Vortex fixtures using Querious's own writers.
-#   3. Exercises the compiled `querious` subprocess across all formats, flags, stdin/stdout,
+# Self-contained black-box CLI end-to-end validator for `colonnade-cli`:
+#   1. Compiles the real `colonnade` binary (`src/colonnade_cli.cr`) into a temp dir.
+#   2. Generates Parquet, CSV, JSON/NDJSON, and Vortex fixtures using Colonnade's own writers.
+#   3. Exercises the compiled `colonnade` subprocess across all formats, flags, stdin/stdout,
 #      schema inspection, and error/stderr paths.
 #   4. Feeds the CLI's exported CSV, NDJSON, and JSON-Array output directly into DuckDB
 #      (`read_csv_auto` / `read_json_auto`) to verify 100% standards-compliant output.
 #
-# Run standalone from `shards/querious-cli`:
+# Run standalone from `shards/colonnade-cli`:
 #   crystal run -Dexecution_context interop/validate.cr
 
 def assert_true(cond : Bool, msg : String) : Nil
@@ -54,7 +54,7 @@ def find_binary(name : String, fallbacks : Array(String)) : String
 end
 
 puts "========================================================================"
-puts "querious-cli Black-Box Subprocess & DuckDB Interop Validation"
+puts "colonnade-cli Black-Box Subprocess & DuckDB Interop Validation"
 puts "========================================================================"
 
 t0 = Time.instant
@@ -62,15 +62,15 @@ shard_dir = File.expand_path("..", __DIR__)
 crystal_bin = find_binary("crystal", ["/opt/homebrew/bin/crystal", "/usr/local/bin/crystal", "/usr/bin/crystal"])
 duckdb_bin = find_binary("duckdb", ["/opt/homebrew/bin/duckdb", "/usr/local/bin/duckdb", "/usr/bin/duckdb"])
 
-work_dir = File.tempname("querious_cli_interop")
+work_dir = File.tempname("colonnade_cli_interop")
 Dir.mkdir_p(work_dir)
 
 begin
   # --------------------------------------------------------------------------
-  # 1. Compile the real `querious` CLI binary into temp dir
+  # 1. Compile the real `colonnade` CLI binary into temp dir
   # --------------------------------------------------------------------------
-  cli_bin = File.join(work_dir, "querious")
-  build_args = ["build", "src/querious_cli.cr", "-o", cli_bin]
+  cli_bin = File.join(work_dir, "colonnade")
+  build_args = ["build", "src/colonnade_cli.cr", "-o", cli_bin]
   {% if flag?(:execution_context) %}
     build_args << "-Dexecution_context"
   {% end %}
@@ -78,8 +78,8 @@ begin
   t_build = Time.instant
   rc, _build_out, build_err = run_cmd(crystal_bin, build_args, chdir: shard_dir)
   assert_true(rc == 0, "crystal build failed (exit=#{rc}):\n#{build_err}")
-  assert_true(File.exists?(cli_bin) && File::Info.executable?(cli_bin), "compiled querious binary missing at #{cli_bin}")
-  puts "  [PASS] 1. Compiled real querious CLI binary (#{sprintf("%.2f", (Time.instant - t_build).total_seconds)}s)"
+  assert_true(File.exists?(cli_bin) && File::Info.executable?(cli_bin), "compiled colonnade binary missing at #{cli_bin}")
+  puts "  [PASS] 1. Compiled real colonnade CLI binary (#{sprintf("%.2f", (Time.instant - t_build).total_seconds)}s)"
 
   # --------------------------------------------------------------------------
   # 2. Generate Parquet, CSV, JSON/NDJSON, and Vortex fixtures (pure Crystal)
@@ -109,7 +109,7 @@ begin
 
   pool = Arrow::MemoryPool.new
   begin
-    seed_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+    seed_session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
     schema = Arrow::Schema.new([
       Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
       Arrow::Field.new("city", Arrow::DataType.utf8_view, nullable: false),
@@ -174,12 +174,12 @@ begin
   # --------------------------------------------------------------------------
   rc, stdout, err = run_cmd(cli_bin, ["--help"])
   assert_eq(rc, 0, "--help exit code")
-  assert_true(stdout.includes?("Usage: querious") && stdout.includes?("--format") && stdout.includes?("--load"), "--help output")
+  assert_true(stdout.includes?("Usage: colonnade") && stdout.includes?("--format") && stdout.includes?("--load"), "--help output")
   assert_eq(err, "", "--help stderr empty")
 
   rc, stdout, err = run_cmd(cli_bin, ["--version"])
   assert_eq(rc, 0, "--version exit code")
-  assert_eq(stdout.strip, "querious #{Querious::VERSION}", "--version text")
+  assert_eq(stdout.strip, "colonnade #{Colonnade::VERSION}", "--version text")
   assert_eq(err, "", "--version stderr empty")
 
   rc, stdout, err = run_cmd(cli_bin, ["--quiet", "--load", "orders=#{parquet_path}", "-c", "\\dt"])
@@ -398,4 +398,4 @@ ensure
 end
 
 elapsed = (Time.instant - t0).total_seconds
-puts "PASS: querious-cli black-box & DuckDB validation succeeded in #{sprintf("%.2f", elapsed)}s!"
+puts "PASS: colonnade-cli black-box & DuckDB validation succeeded in #{sprintf("%.2f", elapsed)}s!"

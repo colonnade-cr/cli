@@ -2,7 +2,7 @@ require "./spec_helper"
 require "file_utils"
 require "json"
 
-describe "Querious::CLI::TableFormatter" do
+describe "Colonnade::CLI::TableFormatter" do
   it "formats RecordBatches in Table, Markdown, Csv, and Json modes including NULLs and SelectionVectors" do
     with_checked_pool do |pool|
       schema = Arrow::Schema.new([
@@ -19,7 +19,7 @@ describe "Querious::CLI::TableFormatter" do
 
       begin
         # Table (box-drawing, right-aligned numbers, left-aligned strings, NULL)
-        table_str = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Table)
+        table_str = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Table)
         table_str.should contain("┌")
         table_str.should contain("│ name")
         table_str.should contain("│   100 │")
@@ -28,7 +28,7 @@ describe "Querious::CLI::TableFormatter" do
         table_str.should contain("(3 rows)")
 
         # Markdown
-        md_str = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Markdown)
+        md_str = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Markdown)
         md_lines = md_str.lines
         md_lines.size.should eq(5)
         md_lines[0].should contain("| name")
@@ -36,7 +36,7 @@ describe "Querious::CLI::TableFormatter" do
         md_lines[4].should contain("NULL")
 
         # RFC 4180 CSV
-        csv_str = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Csv)
+        csv_str = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Csv)
         csv_lines = csv_str.lines
         csv_lines.should eq([
           "name,score,active",
@@ -46,7 +46,7 @@ describe "Querious::CLI::TableFormatter" do
         ])
 
         # NDJSON
-        json_str = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Json)
+        json_str = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Json)
         json_lines = json_str.lines
         json_lines.size.should eq(3)
         j0 = JSON.parse(json_lines[0])
@@ -61,7 +61,7 @@ describe "Querious::CLI::TableFormatter" do
         sel = Arrow::SelectionVector.from_indices([0_u32, 2_u32], pool: pool)
         filtered = batch.with_selection(sel, pool)
         begin
-          sel_csv = Querious::CLI::TableFormatter.format(schema, [filtered], Querious::CLI::OutputFormat::Csv)
+          sel_csv = Colonnade::CLI::TableFormatter.format(schema, [filtered], Colonnade::CLI::OutputFormat::Csv)
           sel_csv.lines.should eq([
             "name,score,active",
             "alice,100,true",
@@ -83,13 +83,13 @@ describe "Querious::CLI::TableFormatter" do
         Arrow::Field.new("region", Arrow::DataType.utf8_view, nullable: false),
         Arrow::Field.new("total", Arrow::DataType.int64, nullable: false),
       ])
-      view = Querious::MaterializedView.new(schema)
+      view = Colonnade::MaterializedView.new(schema)
 
       # Apply +I ("east", 10), then -U ("east", 10) and +U ("east", 42)
       ops = Arrow::Int8Array.from_values([
-        Querious::ChangelogOp::Insert.value,
-        Querious::ChangelogOp::UpdateBefore.value,
-        Querious::ChangelogOp::UpdateAfter.value,
+        Colonnade::ChangelogOp::Insert.value,
+        Colonnade::ChangelogOp::UpdateBefore.value,
+        Colonnade::ChangelogOp::UpdateAfter.value,
       ], pool: pool)
       batch = Arrow::RecordBatch.new(
         schema,
@@ -106,7 +106,7 @@ describe "Querious::CLI::TableFormatter" do
       end
 
       io = IO::Memory.new
-      Querious::CLI::TableFormatter.render_materialized_view(view, io, clear_screen: true)
+      Colonnade::CLI::TableFormatter.render_materialized_view(view, io, clear_screen: true)
       rendered = io.to_s
       rendered.starts_with?("\e[2J\e[H").should be_true
       rendered.should contain("east")
@@ -117,9 +117,9 @@ describe "Querious::CLI::TableFormatter" do
   end
 end
 
-describe "Querious::CLI::App & SqlReplyReader" do
+describe "Colonnade::CLI::App & SqlReplyReader" do
   it "handles multiline continuation rules in SqlReplyReader" do
-    reader = Querious::CLI::SqlReplyReader.new
+    reader = Colonnade::CLI::SqlReplyReader.new
     reader.continue?("SELECT *").should be_true
     reader.continue?("SELECT * FROM t;").should be_false
     reader.continue?("\\dt").should be_false
@@ -128,13 +128,13 @@ describe "Querious::CLI::App & SqlReplyReader" do
 
     p1 = String.build { |io| reader.prompt(io, reader.line_number, false) }
     p2 = String.build { |io| reader.prompt(io, reader.line_number + 1, false) }
-    p1.should eq("querious> ")
+    p1.should eq("colonnade> ")
     p2.should eq("       -> ")
   end
 
   it "executes meta-commands (\\help, \\dt, \\d, \\format, \\timing, \\load, \\q) and run_argv with zero leaks" do
     with_checked_pool do |pool|
-      tmp_dir = File.tempname("querious_cli_spec")
+      tmp_dir = File.tempname("colonnade_cli_spec")
       Dir.mkdir_p(tmp_dir)
       parquet_path = File.join(tmp_dir, "orders.parquet")
       csv_path = File.join(tmp_dir, "items.csv")
@@ -145,7 +145,7 @@ describe "Querious::CLI::App & SqlReplyReader" do
 
       begin
         # Seed temporary Parquet, CSV, QIPC, and NDJSON/JSONL files using a checked-pool session
-        seed_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        seed_session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
         orders_schema = Arrow::Schema.new([
           Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
           Arrow::Field.new("city", Arrow::DataType.utf8_view, nullable: false),
@@ -176,9 +176,9 @@ describe "Querious::CLI::App & SqlReplyReader" do
         File.write(sql_file, "-- Test script\nSELECT city, SUM(price) AS total FROM orders GROUP BY city ORDER BY city ASC;\n")
 
         # 1. Interactive execute_input testing
-        app_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        app_session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
         buf = IO::Memory.new
-        app = Querious::CLI::App.new(app_session, io: buf)
+        app = Colonnade::CLI::App.new(app_session, io: buf)
 
         app.execute_input("\\help").should be_true
         buf.to_s.should contain("\\dt")
@@ -227,7 +227,7 @@ describe "Querious::CLI::App & SqlReplyReader" do
         buf.clear
 
         app.execute_input("\\format json").should be_true
-        app.format.should eq(Querious::CLI::OutputFormat::Json)
+        app.format.should eq(Colonnade::CLI::OutputFormat::Json)
         buf.clear
 
         app.execute_input("SELECT city, SUM(price) AS total FROM orders GROUP BY city ORDER BY total DESC;").should be_true
@@ -252,12 +252,12 @@ describe "Querious::CLI::App & SqlReplyReader" do
         app.execute_input("exit").should be_false
 
         # 2. CLI run_argv testing (--version, --help, --load + --format + --timing + -c, -f)
-        cli_session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        cli_session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
         cli_out = IO::Memory.new
-        cli_app = Querious::CLI::App.new(cli_session, io: cli_out)
+        cli_app = Colonnade::CLI::App.new(cli_session, io: cli_out)
 
         cli_app.run_argv(["--version"], cli_out).should eq(0)
-        cli_out.to_s.should contain("querious #{Querious::VERSION}")
+        cli_out.to_s.should contain("colonnade #{Colonnade::VERSION}")
         cli_out.clear
 
         cli_app.run_argv(["--help"], cli_out).should eq(0)
@@ -296,11 +296,11 @@ describe "Querious::CLI::App & SqlReplyReader" do
   end
 end
 
-describe "Querious::CLI::App.parallel_session" do
+describe "Colonnade::CLI::App.parallel_session" do
   it "defaults to one partition per core and lets \\set threads lower it" do
     io = IO::Memory.new
-    session = Querious::CLI::App.parallel_session
-    app = Querious::CLI::App.new(session, io: io, quiet: true)
+    session = Colonnade::CLI::App.parallel_session
+    app = Colonnade::CLI::App.new(session, io: io, quiet: true)
     session.config.target_partitions.should eq(System.cpu_count)
 
     app.execute_input("\\set threads 1")
@@ -311,16 +311,16 @@ describe "Querious::CLI::App.parallel_session" do
   end
 
   it "uses every core and returns the same rows as a single-partition session" do
-    dir = File.tempname("querious_cli_parallel")
+    dir = File.tempname("colonnade_cli_parallel")
     Dir.mkdir_p(dir)
     begin
       path = File.join(dir, "t.csv")
       File.write(path, String.build { |io| io << "id,grp\n"; 20_000.times { |i| io << i << ',' << i % 7 << '\n' } })
       sql = "SELECT a.grp, COUNT(*) AS n, SUM(b.id) AS s FROM t a JOIN t b ON a.id = b.id GROUP BY a.grp ORDER BY grp;"
 
-      outputs = [Querious::Session.new, Querious::CLI::App.parallel_session].map do |session|
+      outputs = [Colonnade::Session.new, Colonnade::CLI::App.parallel_session].map do |session|
         io = IO::Memory.new
-        app = Querious::CLI::App.new(session, format: Querious::CLI::OutputFormat::Csv, io: io, quiet: true)
+        app = Colonnade::CLI::App.new(session, format: Colonnade::CLI::OutputFormat::Csv, io: io, quiet: true)
         app.execute_input("\\load #{path} as t")
         app.execute_input(sql)
         app.close

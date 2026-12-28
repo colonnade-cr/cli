@@ -1,5 +1,5 @@
 require "json"
-require "../src/querious-cli"
+require "../src/colonnade-cli"
 
 private struct BenchResult
   include JSON::Serializable
@@ -99,7 +99,7 @@ results = [] of BenchResult
 sink = 0_i64
 
 pool = Arrow::MemoryPool.new
-session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
 
 schema = Arrow::Schema.new([
   Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
@@ -133,7 +133,7 @@ begin
   results << run_bench("cli_sql_format_10k_rows", 10_000_i64, "rows/s", warmup: 2, iterations: 10) do
     out_batches = session.collect(session.sql("SELECT id, service, region, latency_ms, ok FROM requests WHERE latency_ms >= 0.0"))
     begin
-      formatted = Querious::CLI::TableFormatter.format(schema, out_batches, Querious::CLI::OutputFormat::Table)
+      formatted = Colonnade::CLI::TableFormatter.format(schema, out_batches, Colonnade::CLI::OutputFormat::Table)
       sink &+= formatted.bytesize
     ensure
       out_batches.each(&.release)
@@ -142,13 +142,13 @@ begin
 
   # 2. CLI NDJSON formatting over 10k rows
   results << run_bench("cli_format_json_10k_rows", 10_000_i64, "rows/s", warmup: 2, iterations: 10) do
-    formatted = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Json)
+    formatted = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Json)
     sink &+= formatted.bytesize
   end
 
   # 3. CLI RFC 4180 CSV formatting over 10k rows
   results << run_bench("cli_format_csv_10k_rows", 10_000_i64, "rows/s", warmup: 2, iterations: 10) do
-    formatted = Querious::CLI::TableFormatter.format(schema, [batch], Querious::CLI::OutputFormat::Csv)
+    formatted = Colonnade::CLI::TableFormatter.format(schema, [batch], Colonnade::CLI::OutputFormat::Csv)
     sink &+= formatted.bytesize
   end
 ensure
@@ -156,4 +156,4 @@ ensure
 end
 
 raise "unreachable" if sink == -1_i64
-print_report(BenchReport.new("querious-cli", results), json_mode)
+print_report(BenchReport.new("colonnade-cli", results), json_mode)
