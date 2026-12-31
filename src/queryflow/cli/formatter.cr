@@ -1,18 +1,18 @@
 require "json"
-require "colonnade-engine"
+require "queryflow-engine"
 
-module Colonnade
+module QueryFlow
   # Interactive multiline SQL REPL (`App`), columnar result renderer
-  # (`TableFormatter`), and cloud object-store URI routers for Colonnade.
+  # (`TableFormatter`), and cloud object-store URI routers for QueryFlow.
   #
   # ```
-  # require "colonnade-cli"
+  # require "queryflow-cli"
   #
-  # session = Colonnade::Session.new
+  # session = QueryFlow::Session.new
   # session.register_builtin_functions
-  # plan = session.sql("SELECT 'colonnade' AS engine, 42 AS answer")
+  # plan = session.sql("SELECT 'queryflow' AS engine, 42 AS answer")
   # batches = session.collect(plan)
-  # puts Colonnade::CLI::TableFormatter.format(plan.schema, batches)
+  # puts QueryFlow::CLI::TableFormatter.format(plan.schema, batches)
   # batches.each(&.release)
   # ```
   module CLI
@@ -31,9 +31,9 @@ module Colonnade
       # `"vertical"`) into an `OutputFormat`, or returns `nil` if unrecognized.
       #
       # ```
-      # Colonnade::CLI::OutputFormat.parse?("md")      # => Colonnade::CLI::OutputFormat::Markdown
-      # Colonnade::CLI::OutputFormat.parse?("ndjson")  # => Colonnade::CLI::OutputFormat::Json
-      # Colonnade::CLI::OutputFormat.parse?("unknown") # => nil
+      # QueryFlow::CLI::OutputFormat.parse?("md")      # => QueryFlow::CLI::OutputFormat::Markdown
+      # QueryFlow::CLI::OutputFormat.parse?("ndjson")  # => QueryFlow::CLI::OutputFormat::Json
+      # QueryFlow::CLI::OutputFormat.parse?("unknown") # => nil
       # ```
       def self.parse?(name : String) : OutputFormat?
         case name.strip.downcase
@@ -68,10 +68,10 @@ module Colonnade
     # temporal, decimal, binary, interval, null, and nested types.
     #
     # ```
-    # output = Colonnade::CLI::TableFormatter.format(
+    # output = QueryFlow::CLI::TableFormatter.format(
     #   plan.schema,
     #   batches,
-    #   format: Colonnade::CLI::OutputFormat::Markdown,
+    #   format: QueryFlow::CLI::OutputFormat::Markdown,
     # )
     # puts output
     # ```
