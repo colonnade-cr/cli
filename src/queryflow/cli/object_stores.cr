@@ -1,11 +1,11 @@
 require "sync"
-require "colonnade-engine"
+require "queryflow-engine"
 require "object-store"
 require "object-store-s3"
 require "object-store-gcs"
 require "object-store-azure"
 
-module Colonnade
+module QueryFlow
   class Session
     # Lists all registered catalog names in deterministic sorted order.
     def registered_catalog_names : Array(String)

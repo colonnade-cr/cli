@@ -1,4 +1,4 @@
-name: colonnade-cli
+name: queryflow-cli
 version: 0.1.0
 
 authors:
@@ -6,21 +6,21 @@ authors:
 
 description: |
   Interactive multiline SQL REPL (powered by I3oris/reply), columnar table formatter,
-  live MaterializedView renderer, and colonnade CLI binary.
+  live MaterializedView renderer, and queryflow CLI binary.
 
 crystal: '>= 1.22.0'
 license: MIT
 
 targets:
-  colonnade:
-    main: src/colonnade_cli.cr
+  queryflow:
+    main: src/queryflow_cli.cr
 
 dependencies:
-  colonnade-engine:
-    github: colonnade-cr/engine
+  queryflow-engine:
+    github: queryflow-cr/engine
     branch: main
-  colonnade-metrics:
-    github: colonnade-cr/metrics
+  queryflow-metrics:
+    github: queryflow-cr/metrics
     branch: main
   arrow-parquet:
     github: arrow-cr/arrow-parquet
@@ -28,11 +28,11 @@ dependencies:
   arrow-delta:
     github: arrow-cr/arrow-delta
     version: ~> 1.0.0
-  colonnade-functions:
-    github: colonnade-cr/functions
+  queryflow-functions:
+    github: queryflow-cr/functions
     branch: main
-  colonnade-connectors:
-    github: colonnade-cr/connectors
+  queryflow-connectors:
+    github: queryflow-cr/connectors
     branch: main
   arrow-vortex:
     github: arrow-cr/arrow-vortex
